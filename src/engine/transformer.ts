@@ -482,8 +482,6 @@ interface LineOptions {
   customRules: readonly CustomRule[];
   isFirstLiveLine: boolean;
   isLastLiveLine: boolean;
-  lockedTokens?: ReadonlySet<number>;
-  initialTokens?: readonly TextToken[];
 }
 
 function collectLineCandidates(
@@ -491,7 +489,7 @@ function collectLineCandidates(
   opts: LineOptions,
   rand: () => number
 ): { candidates: SlotCandidate[]; totalSyllables: number; hasAlert: boolean } {
-  const { style, enablePuns, fullwidthNumbers, persona, theme, customRules, lockedTokens } = opts;
+  const { style, enablePuns, fullwidthNumbers, persona, theme, customRules } = opts;
   const isMad = style === 'madness';
   const isPromo = style === 'promo';
   const isHype = style === 'hype';
@@ -503,85 +501,82 @@ function collectLineCandidates(
 
   tokens.forEach((token, ti) => {
     const tokenStartSyl = syl;
-    const isLocked = lockedTokens?.has(ti) ?? false;
 
     if (token.type === 'punct') {
-      if (!isLocked) {
-        const prevToken = tokens[ti - 1];
-        const nextToken = tokens[ti + 1];
-        const v = token.value;
-        let rep: string | null = null;
-        let sc = 70;
-        let checkEmojis: string[] = [];
-        let isOrnament = false;
-        let ornamentKey: string | undefined;
+      const prevToken = tokens[ti - 1];
+      const nextToken = tokens[ti + 1];
+      const v = token.value;
+      let rep: string | null = null;
+      let sc = 70;
+      let checkEmojis: string[] = [];
+      let isOrnament = false;
+      let ornamentKey: string | undefined;
 
-        if (v.includes('?') && v.includes('!')) {
-          rep = isMad || isHype ? '❓‼️' : '❓❗';
-          sc = 95;
-        } else if (v.includes('!')) {
-          if (isHype) {
-            rep = '‼️‼️';
-          } else {
-            rep = v.length > 1 || rand() < 0.6 ? '‼️' : '❗';
-          }
-          sc = 95;
-        } else if (v.includes('?')) {
-          rep = '❓';
-          sc = 92;
-        } else if (!isMild && /^(\.{2,}|…)/.test(v)) {
-          const ellipsisPool =
-            theme.id === 'obsession'
-              ? ['🥀', '🥀', '💧', '😶']
-              : ['💧', '🥀', '😶'];
-          const picked = pickOne(ellipsisPool, rand);
-          rep = `${v}${picked}`;
-          sc = 60;
-          checkEmojis = extractCheckEmojis(picked, persona);
-          isOrnament = true;
-          ornamentKey = 'ellipsis';
-        } else if (
-          !isMild &&
-          v.startsWith('.') &&
-          !(prevToken?.type === 'word' && /^[A-Za-z]{1,2}$/.test(prevToken.value)) &&
-          (nextToken === undefined || nextToken.type === 'space' || nextToken.type === 'punct')
-        ) {
-          const picked = isMad
-            ? pickOne(['‼️', '❗'], rand)
-            : isHype
-              ? rand() < 0.35
-                ? pickOne(['💓💓💓', '😭😭😭', '‼️‼️'], rand)
-                : pickOne(['‼️', '✨', '💓'], rand)
-              : pickOne(['❗', '✨'], rand);
-          rep = picked;
-          sc = 66;
-          checkEmojis = extractCheckEmojis(picked, persona);
-        } else if (!isMild && v === '~') {
-          const picked = pickOne(['✨', '🎶', '😉'], rand);
-          rep = `~${picked}`;
-          sc = 50;
-          checkEmojis = extractCheckEmojis(picked, persona);
+      if (v.includes('?') && v.includes('!')) {
+        rep = isMad || isHype ? '❓‼️' : '❓❗';
+        sc = 95;
+      } else if (v.includes('!')) {
+        if (isHype) {
+          rep = '‼️‼️';
+        } else {
+          rep = v.length > 1 || rand() < 0.6 ? '‼️' : '❗';
         }
+        sc = 95;
+      } else if (v.includes('?')) {
+        rep = '❓';
+        sc = 92;
+      } else if (!isMild && /^(\.{2,}|…)/.test(v)) {
+        const ellipsisPool =
+          theme.id === 'obsession'
+            ? ['🥀', '🥀', '💧', '😶']
+            : ['💧', '🥀', '😶'];
+        const picked = pickOne(ellipsisPool, rand);
+        rep = `${v}${picked}`;
+        sc = 60;
+        checkEmojis = extractCheckEmojis(picked, persona);
+        isOrnament = true;
+        ornamentKey = 'ellipsis';
+      } else if (
+        !isMild &&
+        v.startsWith('.') &&
+        !(prevToken?.type === 'word' && /^[A-Za-z]{1,2}$/.test(prevToken.value)) &&
+        (nextToken === undefined || nextToken.type === 'space' || nextToken.type === 'punct')
+      ) {
+        const picked = isMad
+          ? pickOne(['‼️', '❗'], rand)
+          : isHype
+            ? rand() < 0.35
+              ? pickOne(['💓💓💓', '😭😭😭', '‼️‼️'], rand)
+              : pickOne(['‼️', '✨', '💓'], rand)
+            : pickOne(['❗', '✨'], rand);
+        rep = picked;
+        sc = 66;
+        checkEmojis = extractCheckEmojis(picked, persona);
+      } else if (!isMild && v === '~') {
+        const picked = pickOne(['✨', '🎶', '😉'], rand);
+        rep = `~${picked}`;
+        sc = 50;
+        checkEmojis = extractCheckEmojis(picked, persona);
+      }
 
-        if (rep !== null) {
-          candidates.push({
-            tokenIndex: ti,
-            syllablePos: tokenStartSyl,
-            offset: 0,
-            spanStart: 0,
-            spanEnd: 0,
-            emoji: rep,
-            emojiCount: countTextStats(rep).emojiCount,
-            score: sc,
-            jitteredScore: 0,
-            kind: 'punct',
-            replacement: rep,
-            isPunct: true,
-            isOrnament,
-            ornamentKey,
-            repeatCheckEmojis: checkEmojis,
-          });
-        }
+      if (rep !== null) {
+        candidates.push({
+          tokenIndex: ti,
+          syllablePos: tokenStartSyl,
+          offset: 0,
+          spanStart: 0,
+          spanEnd: 0,
+          emoji: rep,
+          emojiCount: countTextStats(rep).emojiCount,
+          score: sc,
+          jitteredScore: 0,
+          kind: 'punct',
+          replacement: rep,
+          isPunct: true,
+          isOrnament,
+          ornamentKey,
+          repeatCheckEmojis: checkEmojis,
+        });
       }
       return;
     }
@@ -594,374 +589,372 @@ function collectLineCandidates(
     const n = w.length;
     const hangulCount = (w.match(/[가-힣]/g) ?? []).length;
 
-    if (!isLocked) {
-      const { stem } = stripKoreanSuffix(w, isKnownDictKey);
+    const { stem } = stripKoreanSuffix(w, isKnownDictKey);
 
-      const pushCandidate = (
-        offset: number,
-        spanStart: number,
-        spanEnd: number,
-        emoji: string,
-        score: number,
-        kind: SlotCandidate['kind'],
-        extra: Partial<SlotCandidate> = {}
-      ): void => {
-        const repeatCheckEmojis =
-          extra.repeatCheckEmojis ??
-          (kind === 'persona' ? [] : extractCheckEmojis(emoji, persona));
-        candidates.push({
-          tokenIndex: ti,
-          syllablePos: tokenStartSyl + Math.min(offset, Math.max(0, hangulCount)),
-          offset,
-          spanStart,
-          spanEnd,
-          emoji,
-          emojiCount: countTextStats(emoji).emojiCount,
-          score,
-          jitteredScore: 0,
-          kind,
-          repeatCheckEmojis,
-          ...extra,
-        });
-      };
+    const pushCandidate = (
+      offset: number,
+      spanStart: number,
+      spanEnd: number,
+      emoji: string,
+      score: number,
+      kind: SlotCandidate['kind'],
+      extra: Partial<SlotCandidate> = {}
+    ): void => {
+      const repeatCheckEmojis =
+        extra.repeatCheckEmojis ??
+        (kind === 'persona' ? [] : extractCheckEmojis(emoji, persona));
+      candidates.push({
+        tokenIndex: ti,
+        syllablePos: tokenStartSyl + Math.min(offset, Math.max(0, hangulCount)),
+        offset,
+        spanStart,
+        spanEnd,
+        emoji,
+        emojiCount: countTextStats(emoji).emojiCount,
+        score,
+        jitteredScore: 0,
+        kind,
+        repeatCheckEmojis,
+        ...extra,
+      });
+    };
 
-      // 0. Custom user dictionary rules (highest priority, never budgeted)
-      const matchedCustom = customRules.find(
-        (rule) => rule.keyword.length > 0 && w.includes(rule.keyword)
+    // 0. Custom user dictionary rules (highest priority, never budgeted)
+    const matchedCustom = customRules.find(
+      (rule) => rule.keyword.length > 0 && w.includes(rule.keyword)
+    );
+    if (matchedCustom) {
+      const idx = w.indexOf(matchedCustom.keyword);
+      pushCandidate(
+        idx + matchedCustom.keyword.length,
+        idx,
+        idx + matchedCustom.keyword.length,
+        matchedCustom.emoji,
+        100,
+        'custom',
+        { repeatCheckEmojis: [] }
       );
-      if (matchedCustom) {
-        const idx = w.indexOf(matchedCustom.keyword);
-        pushCandidate(
-          idx + matchedCustom.keyword.length,
-          idx,
-          idx + matchedCustom.keyword.length,
-          matchedCustom.emoji,
-          100,
-          'custom',
-          { repeatCheckEmojis: [] }
-        );
-      }
+    }
 
-      // 1. Promo alert brackets (긴급 / 속보 / 마감임박)
-      if (isPromo && (PROMO_ALERT_WORDS.has(w) || PROMO_ALERT_WORDS.has(stem))) {
-        hasAlert = true;
-        pushCandidate(0, 0, n, `🚨 ${w} 🚨`, 96, 'number', {
-          replacement: `🚨 ${w} 🚨`,
+    // 1. Promo alert brackets (긴급 / 속보 / 마감임박)
+    if (isPromo && (PROMO_ALERT_WORDS.has(w) || PROMO_ALERT_WORDS.has(stem))) {
+      hasAlert = true;
+      pushCandidate(0, 0, n, `🚨 ${w} 🚨`, 96, 'number', {
+        replacement: `🚨 ${w} 🚨`,
+        emojiCount: 2,
+        repeatCheckEmojis: [],
+      });
+    }
+
+    // 2. Numbers & price brackets
+    const numMatch = w.match(/^(\d[\d,]*)(.*)$/);
+    if (numMatch) {
+      const rawDigits = numMatch[1].replace(/,/g, '');
+      const rest = numMatch[2];
+      const unitMatch = rest.match(PRICE_UNIT_RE);
+      if (fullwidthNumbers && (unitMatch !== null || rawDigits.length >= 4)) {
+        const unit = unitMatch ? unitMatch[0] : '';
+        const tail = rest.slice(unit.length);
+        const wrapped = `⚠️ ${toFullwidthDigits(numMatch[1])}${unit} ⚠️${tail}`;
+        pushCandidate(0, 0, n, wrapped, 97, 'number', {
+          replacement: wrapped,
           emojiCount: 2,
           repeatCheckEmojis: [],
         });
-      }
-
-      // 2. Numbers & price brackets
-      const numMatch = w.match(/^(\d[\d,]*)(.*)$/);
-      if (numMatch) {
-        const rawDigits = numMatch[1].replace(/,/g, '');
-        const rest = numMatch[2];
-        const unitMatch = rest.match(PRICE_UNIT_RE);
-        if (fullwidthNumbers && (unitMatch !== null || rawDigits.length >= 4)) {
-          const unit = unitMatch ? unitMatch[0] : '';
-          const tail = rest.slice(unit.length);
-          const wrapped = `⚠️ ${toFullwidthDigits(numMatch[1])}${unit} ⚠️${tail}`;
-          pushCandidate(0, 0, n, wrapped, 97, 'number', {
-            replacement: wrapped,
-            emojiCount: 2,
-            repeatCheckEmojis: [],
-          });
-        } else if (!isMild && rawDigits.length === 1 && KEYCAP_COUNTER_RE.test(rest)) {
-          const keycapped = `${numMatch[1]}\uFE0F\u20E3${rest}`;
-          pushCandidate(0, 0, n, keycapped, 74, 'number', {
-            replacement: keycapped,
-            emojiCount: 1,
-            repeatCheckEmojis: [],
-          });
-        }
-      } else if (!isMild && enablePuns && /\d/.test(w)) {
-        const keycapped = w.replace(/[0-9]/g, (digit) => `${digit}\uFE0F\u20E3`);
-        const digitCount = (w.match(/[0-9]/g) ?? []).length;
-        pushCandidate(0, 0, n, keycapped, 96, 'number', {
+      } else if (!isMild && rawDigits.length === 1 && KEYCAP_COUNTER_RE.test(rest)) {
+        const keycapped = `${numMatch[1]}\uFE0F\u20E3${rest}`;
+        pushCandidate(0, 0, n, keycapped, 74, 'number', {
           replacement: keycapped,
-          emojiCount: digitCount,
+          emojiCount: 1,
           repeatCheckEmojis: [],
         });
       }
+    } else if (!isMild && enablePuns && /\d/.test(w)) {
+      const keycapped = w.replace(/[0-9]/g, (digit) => `${digit}\uFE0F\u20E3`);
+      const digitCount = (w.match(/[0-9]/g) ?? []).length;
+      pushCandidate(0, 0, n, keycapped, 96, 'number', {
+        replacement: keycapped,
+        emojiCount: digitCount,
+        repeatCheckEmojis: [],
+      });
+    }
 
-      // 3. Multi-syllable puns (core observed puns score 90)
-      if (!isMild && enablePuns) {
-        const hasMeaningAtStart =
-          Object.hasOwn(SEMANTIC_MEME_DICT, w) ||
-          Object.hasOwn(SEMANTIC_MEME_DICT, stem) ||
-          Array.from({ length: Math.min(6, n) }, (_, i) => Math.min(6, n) - i).some(
-            (len) => len >= 2 && Object.hasOwn(SEMANTIC_MEME_DICT, w.slice(0, len))
-          );
-        const punKey = SORTED_MULTI_PUN_KEYS.find((key) => {
-          if (/\d/.test(key)) {
-            return false;
-          }
-          const idx = w.indexOf(key);
-          if (idx === -1) {
-            return false;
-          }
-          if (idx === 0) {
-            return true;
-          }
-          return key.length >= 2 && !hasMeaningAtStart;
-        });
-
-        if (punKey) {
-          const rawTemplate = MULTI_SYLLABLE_PUNS[punKey].replace(/\{P\}/g, persona);
-          const idx = w.indexOf(punKey);
-          const insertions = parsePunInsertions(w, idx, rawTemplate);
-          if (insertions.length > 0) {
-            const punEmojis = insertions.map(([, em]) => em).join('');
-            const isCore =
-              Object.hasOwn(CORE_MULTI_PUNS, punKey) || /^불[태타꽃]/.test(punKey);
-            const punScore = isCore ? 90 : isPromo ? 52 : 79;
-            candidates.push({
-              tokenIndex: ti,
-              syllablePos: tokenStartSyl + Math.min(insertions[0][0], Math.max(0, hangulCount)),
-              offset: insertions[0][0],
-              spanStart: idx,
-              spanEnd: idx + punKey.length,
-              emoji: punEmojis,
-              emojiCount: insertions.reduce(
-                (acc, [, em]) => acc + countTextStats(em).emojiCount,
-                0
-              ),
-              score: punScore,
-              jitteredScore: 0,
-              kind: 'pun',
-              insertions,
-              repeatCheckEmojis: isCore ? [] : extractCheckEmojis(punEmojis, persona),
-            });
-          }
-        }
-      }
-
-      // 4. Two-token pronoun rule (`이 몸[조사]`) at score 89 (beats semantic `몸: 💪` at 88)
-      const isTwoTokenMom =
-        ti >= 2 &&
-        tokens[ti - 2].type === 'word' &&
-        tokens[ti - 2].value === '이' &&
-        tokens[ti - 1].type === 'space' &&
-        TWO_TOKEN_MOM_RE.test(w);
-      if (isTwoTokenMom && !isMild && persona) {
-        pushCandidate(1, 0, 1, persona, 89, 'persona', { repeatCheckEmojis: [] });
-      }
-
-      // 5. Curated semantic meme dictionary (exact > stem > prefix > inner >= 2)
-      let firstHit: { key: string; start: number; end: number; score: number } | null = null;
-      if (Object.hasOwn(SEMANTIC_MEME_DICT, w)) {
-        firstHit = { key: w, start: 0, end: n, score: 88 };
-      } else if (stem.length > 0 && Object.hasOwn(SEMANTIC_MEME_DICT, stem)) {
-        firstHit = { key: stem, start: 0, end: stem.length, score: 88 };
-      } else {
-        for (let len = Math.min(6, n); len >= 2; len -= 1) {
-          const pref = w.slice(0, len);
-          if (Object.hasOwn(SEMANTIC_MEME_DICT, pref) && !isBlockedMimeticGeori(w, 0, len)) {
-            firstHit = { key: pref, start: 0, end: len, score: 86 };
-            break;
-          }
-        }
-      }
-
-      const semanticHits: { key: string; start: number; end: number; score: number }[] = [];
-      if (firstHit) {
-        semanticHits.push(firstHit);
-      }
-      if (!isMild && !isHype) {
-        const startFrom = firstHit ? firstHit.end : 0;
-        const innerHits = findInnerMatches(
-          w,
-          (sub, s, e) => Object.hasOwn(SEMANTIC_MEME_DICT, sub) && !isBlockedInnerMatch(w, s, e),
-          startFrom
+    // 3. Multi-syllable puns (core observed puns score 90)
+    if (!isMild && enablePuns) {
+      const hasMeaningAtStart =
+        Object.hasOwn(SEMANTIC_MEME_DICT, w) ||
+        Object.hasOwn(SEMANTIC_MEME_DICT, stem) ||
+        Array.from({ length: Math.min(6, n) }, (_, i) => Math.min(6, n) - i).some(
+          (len) => len >= 2 && Object.hasOwn(SEMANTIC_MEME_DICT, w.slice(0, len))
         );
-        for (const match of innerHits) {
-          semanticHits.push({
-            key: match.key,
-            start: match.start,
-            end: match.end,
-            score: firstHit ? 40 : 72,
-          });
+      const punKey = SORTED_MULTI_PUN_KEYS.find((key) => {
+        if (/\d/.test(key)) {
+          return false;
         }
-      }
-
-      for (const hit of semanticHits) {
-        const pool = SEMANTIC_MEME_DICT[hit.key];
-        const picked = pickWeightedEmoji(pool, rand);
-        const boost = isHype && HYPE_INTENSIFIERS.has(hit.key) ? 90 : hit.score;
-        pushCandidate(hit.end, hit.start, hit.end, picked, boost, 'word', {
-          isTightPromo: isPromo && PROMO_TIGHT_STEMS.has(hit.key),
-          stackable: isHype && HYPE_INTENSIFIERS.has(hit.key),
-        });
-      }
-
-      // 6. Promo standalone persona words
-      if (isPromo && persona && PROMO_PERSONA_WORDS.has(w)) {
-        pushCandidate(n, 0, n, persona, 80, 'persona', { repeatCheckEmojis: [] });
-      }
-
-      // 7. Pronouns, plural, time (clock / hourglass), direction, negation, questions, connectors, past, 1-syl verbs, endings
-      if (!isMild && !isTwoTokenMom) {
-        const nextWord = tokens[ti + 1]?.type === 'space' ? tokens[ti + 2] : undefined;
-        const p1Len = matchPronounLength(w, FIRST_PERSON_PRONOUNS);
-        const plLen = matchPronounLength(w, PLURAL_PRONOUNS);
-        const p2Len = matchPronounLength(w, SECOND_PERSON_PRONOUNS);
-
-        if (persona && p1Len > 0 && !(w === '저' && nextWord?.type === 'word')) {
-          pushCandidate(p1Len, 0, p1Len, persona, 80, 'persona', { repeatCheckEmojis: [] });
-        } else if (plLen > 0) {
-          pushCandidate(plLen, 0, plLen, '👥', 76, 'grammar');
-        } else if (p2Len > 0) {
-          const secondEmoji =
-            theme.id === 'detective' && w.startsWith('당신') ? persona || '🕵️' : '🫵';
-          pushCandidate(p2Len, 0, p2Len, secondEmoji, 76, 'grammar', {
-            repeatCheckEmojis: secondEmoji === persona ? [] : extractCheckEmojis(secondEmoji, persona),
-          });
+        const idx = w.indexOf(key);
+        if (idx === -1) {
+          return false;
         }
-
-        if (TIME_CLOCK_WORDS.has(w) || TIME_CLOCK_WORDS.has(stem)) {
-          const end = TIME_CLOCK_WORDS.has(w) ? n : stem.length;
-          pushCandidate(end, 0, end, '🕒', 78, 'grammar');
-        } else if (TIME_HOURGLASS_WORDS.has(w) || TIME_HOURGLASS_WORDS.has(stem)) {
-          const end = TIME_HOURGLASS_WORDS.has(w) ? n : stem.length;
-          pushCandidate(end, 0, end, '⏳', 78, 'grammar');
-        } else if (/^분(?=[은이을]$)/.test(w)) {
-          pushCandidate(1, 0, 1, '🕒', 78, 'grammar');
-        }
-
-        if (Object.hasOwn(DIRECTION_MARKERS, w)) {
-          pushCandidate(n, 0, n, DIRECTION_MARKERS[w], 78, 'grammar');
-        }
-
-        const negKey = SORTED_NEG_KEYS.find((key) => {
-          if (!w.startsWith(key)) {
-            return false;
-          }
-          if (key === '안' && AN_NEG_BLOCK_RE.test(w)) {
-            return false;
-          }
-          if (key === '못' && MOT_NEG_BLOCK_RE.test(w)) {
-            return false;
-          }
+        if (idx === 0) {
           return true;
+        }
+        return key.length >= 2 && !hasMeaningAtStart;
+      });
+
+      if (punKey) {
+        const rawTemplate = MULTI_SYLLABLE_PUNS[punKey].replace(/\{P\}/g, persona);
+        const idx = w.indexOf(punKey);
+        const insertions = parsePunInsertions(w, idx, rawTemplate);
+        if (insertions.length > 0) {
+          const punEmojis = insertions.map(([, em]) => em).join('');
+          const isCore =
+            Object.hasOwn(CORE_MULTI_PUNS, punKey) || /^불[태타꽃]/.test(punKey);
+          const punScore = isCore ? 90 : isPromo ? 52 : 79;
+          candidates.push({
+            tokenIndex: ti,
+            syllablePos: tokenStartSyl + Math.min(insertions[0][0], Math.max(0, hangulCount)),
+            offset: insertions[0][0],
+            spanStart: idx,
+            spanEnd: idx + punKey.length,
+            emoji: punEmojis,
+            emojiCount: insertions.reduce(
+              (acc, [, em]) => acc + countTextStats(em).emojiCount,
+              0
+            ),
+            score: punScore,
+            jitteredScore: 0,
+            kind: 'pun',
+            insertions,
+            repeatCheckEmojis: isCore ? [] : extractCheckEmojis(punEmojis, persona),
+          });
+        }
+      }
+    }
+
+    // 4. Two-token pronoun rule (`이 몸[조사]`) at score 89 (beats semantic `몸: 💪` at 88)
+    const isTwoTokenMom =
+      ti >= 2 &&
+      tokens[ti - 2].type === 'word' &&
+      tokens[ti - 2].value === '이' &&
+      tokens[ti - 1].type === 'space' &&
+      TWO_TOKEN_MOM_RE.test(w);
+    if (isTwoTokenMom && !isMild && persona) {
+      pushCandidate(1, 0, 1, persona, 89, 'persona', { repeatCheckEmojis: [] });
+    }
+
+    // 5. Curated semantic meme dictionary (exact > stem > prefix > inner >= 2)
+    let firstHit: { key: string; start: number; end: number; score: number } | null = null;
+    if (Object.hasOwn(SEMANTIC_MEME_DICT, w)) {
+      firstHit = { key: w, start: 0, end: n, score: 88 };
+    } else if (stem.length > 0 && Object.hasOwn(SEMANTIC_MEME_DICT, stem)) {
+      firstHit = { key: stem, start: 0, end: stem.length, score: 88 };
+    } else {
+      for (let len = Math.min(6, n); len >= 2; len -= 1) {
+        const pref = w.slice(0, len);
+        if (Object.hasOwn(SEMANTIC_MEME_DICT, pref) && !isBlockedMimeticGeori(w, 0, len)) {
+          firstHit = { key: pref, start: 0, end: len, score: 86 };
+          break;
+        }
+      }
+    }
+
+    const semanticHits: { key: string; start: number; end: number; score: number }[] = [];
+    if (firstHit) {
+      semanticHits.push(firstHit);
+    }
+    if (!isMild && !isHype) {
+      const startFrom = firstHit ? firstHit.end : 0;
+      const innerHits = findInnerMatches(
+        w,
+        (sub, s, e) => Object.hasOwn(SEMANTIC_MEME_DICT, sub) && !isBlockedInnerMatch(w, s, e),
+        startFrom
+      );
+      for (const match of innerHits) {
+        semanticHits.push({
+          key: match.key,
+          start: match.start,
+          end: match.end,
+          score: firstHit ? 40 : 72,
         });
-        if (negKey) {
-          pushCandidate(negKey.length, 0, negKey.length, NEGATION_MARKERS[negKey], 82, 'grammar');
-        } else if (/^아니(?:다|야|라)?/.test(w)) {
-          pushCandidate(2, 0, 2, '❌', 82, 'grammar');
-        } else if (w.includes('않')) {
-          const idx = w.indexOf('않');
-          pushCandidate(idx + 1, idx, idx + 1, '❌', 82, 'grammar');
-        } else if (w.includes('없')) {
-          const idx = w.indexOf('없');
-          if (!(firstHit && idx >= firstHit.start && idx < firstHit.end)) {
-            pushCandidate(idx + 1, idx, idx + 1, '⛔', 82, 'grammar');
-          }
-        }
+      }
+    }
 
-        if (QUESTION_WORDS.has(w) || QUESTION_PREFIX_RE.test(w)) {
-          pushCandidate(n, 0, n, '❓', 75, 'grammar', { repeatCheckEmojis: [] });
-        }
+    for (const hit of semanticHits) {
+      const pool = SEMANTIC_MEME_DICT[hit.key];
+      const picked = pickWeightedEmoji(pool, rand);
+      const boost = isHype && HYPE_INTENSIFIERS.has(hit.key) ? 90 : hit.score;
+      pushCandidate(hit.end, hit.start, hit.end, picked, boost, 'word', {
+        isTightPromo: isPromo && PROMO_TIGHT_STEMS.has(hit.key),
+        stackable: isHype && HYPE_INTENSIFIERS.has(hit.key),
+      });
+    }
 
-        const nextNonSpace =
-          tokens[ti + 1]?.type === 'space' ? tokens[ti + 2] : tokens[ti + 1];
-        const hasFollowingStopPunct =
-          nextNonSpace?.type === 'punct' && /[!?]/.test(nextNonSpace.value);
-        if (CONNECTOR_WORDS.has(w) && !hasFollowingStopPunct) {
-          const connEmoji = isMad || isHype ? '‼️' : '✨';
-          const connScore = isMad ? 71 : isHype ? 55 : 45;
-          pushCandidate(n, 0, n, connEmoji, connScore, 'grammar');
-        }
+    // 6. Promo standalone persona words
+    if (isPromo && persona && PROMO_PERSONA_WORDS.has(w)) {
+      pushCandidate(n, 0, n, persona, 80, 'persona', { repeatCheckEmojis: [] });
+    }
 
-        if (!firstHit) {
-          const verbMatch = w.match(ONE_SYL_VERB_RE);
-          if (verbMatch) {
-            const verbStem = verbMatch[1];
-            const pool = ONE_SYLLABLE_VERBS[verbStem];
-            if (pool) {
-              pushCandidate(verbStem.length, 0, verbStem.length, pickOne(pool, rand), 68, 'word');
-            }
-          }
-        }
+    // 7. Pronouns, plural, time (clock / hourglass), direction, negation, questions, connectors, past, 1-syl verbs, endings
+    if (!isMild && !isTwoTokenMom) {
+      const nextWord = tokens[ti + 1]?.type === 'space' ? tokens[ti + 2] : undefined;
+      const p1Len = matchPronounLength(w, FIRST_PERSON_PRONOUNS);
+      const plLen = matchPronounLength(w, PLURAL_PRONOUNS);
+      const p2Len = matchPronounLength(w, SECOND_PERSON_PRONOUNS);
 
-        const hasTrailingSentencePunct =
-          tokens[ti + 1]?.type === 'punct' && /[.!?]/.test(tokens[ti + 1].value);
-        if (isMad && !hasTrailingSentencePunct) {
-          const endingRule = ENDING_REACTIONS.find((rule) =>
-            rule.endings.some((ending) => w.length > ending.length && w.endsWith(ending))
-          );
-          if (endingRule) {
-            const matchedEnding = endingRule.endings.find(
-              (ending) => w.length > ending.length && w.endsWith(ending)
-            );
-            if (matchedEnding) {
-              pushCandidate(
-                n,
-                n - matchedEnding.length,
-                n,
-                pickOne(endingRule.emojis, rand),
-                42,
-                'grammar',
-                { isOrnament: true, ornamentKey: 'ending' }
-              );
-            }
-          }
+      if (persona && p1Len > 0 && !(w === '저' && nextWord?.type === 'word')) {
+        pushCandidate(p1Len, 0, p1Len, persona, 80, 'persona', { repeatCheckEmojis: [] });
+      } else if (plLen > 0) {
+        pushCandidate(plLen, 0, plLen, '👥', 76, 'grammar');
+      } else if (p2Len > 0) {
+        const secondEmoji =
+          theme.id === 'detective' && w.startsWith('당신') ? persona || '🕵️' : '🫵';
+        pushCandidate(p2Len, 0, p2Len, secondEmoji, 76, 'grammar', {
+          repeatCheckEmojis: secondEmoji === persona ? [] : extractCheckEmojis(secondEmoji, persona),
+        });
+      }
+
+      if (TIME_CLOCK_WORDS.has(w) || TIME_CLOCK_WORDS.has(stem)) {
+        const end = TIME_CLOCK_WORDS.has(w) ? n : stem.length;
+        pushCandidate(end, 0, end, '🕒', 78, 'grammar');
+      } else if (TIME_HOURGLASS_WORDS.has(w) || TIME_HOURGLASS_WORDS.has(stem)) {
+        const end = TIME_HOURGLASS_WORDS.has(w) ? n : stem.length;
+        pushCandidate(end, 0, end, '⏳', 78, 'grammar');
+      } else if (/^분(?=[은이을]$)/.test(w)) {
+        pushCandidate(1, 0, 1, '🕒', 78, 'grammar');
+      }
+
+      if (Object.hasOwn(DIRECTION_MARKERS, w)) {
+        pushCandidate(n, 0, n, DIRECTION_MARKERS[w], 78, 'grammar');
+      }
+
+      const negKey = SORTED_NEG_KEYS.find((key) => {
+        if (!w.startsWith(key)) {
+          return false;
+        }
+        if (key === '안' && AN_NEG_BLOCK_RE.test(w)) {
+          return false;
+        }
+        if (key === '못' && MOT_NEG_BLOCK_RE.test(w)) {
+          return false;
+        }
+        return true;
+      });
+      if (negKey) {
+        pushCandidate(negKey.length, 0, negKey.length, NEGATION_MARKERS[negKey], 82, 'grammar');
+      } else if (/^아니(?:다|야|라)?/.test(w)) {
+        pushCandidate(2, 0, 2, '❌', 82, 'grammar');
+      } else if (w.includes('않')) {
+        const idx = w.indexOf('않');
+        pushCandidate(idx + 1, idx, idx + 1, '❌', 82, 'grammar');
+      } else if (w.includes('없')) {
+        const idx = w.indexOf('없');
+        if (!(firstHit && idx >= firstHit.start && idx < firstHit.end)) {
+          pushCandidate(idx + 1, idx, idx + 1, '⛔', 82, 'grammar');
         }
       }
 
-      // 8. Rebuilt offline koEmojiIndex fallback (exact/stem incl. 1-syl; inner >= 2 only)
+      if (QUESTION_WORDS.has(w) || QUESTION_PREFIX_RE.test(w)) {
+        pushCandidate(n, 0, n, '❓', 75, 'grammar', { repeatCheckEmojis: [] });
+      }
+
+      const nextNonSpace =
+        tokens[ti + 1]?.type === 'space' ? tokens[ti + 2] : tokens[ti + 1];
+      const hasFollowingStopPunct =
+        nextNonSpace?.type === 'punct' && /[!?]/.test(nextNonSpace.value);
+      if (CONNECTOR_WORDS.has(w) && !hasFollowingStopPunct) {
+        const connEmoji = isMad || isHype ? '‼️' : '✨';
+        const connScore = isMad ? 71 : isHype ? 55 : 45;
+        pushCandidate(n, 0, n, connEmoji, connScore, 'grammar');
+      }
+
       if (!firstHit) {
-        if (Object.hasOwn(KO_EMOJI_INDEX, w)) {
-          const picked = pickOne(KO_EMOJI_INDEX[w].slice(0, 2), rand);
-          pushCandidate(n, 0, n, picked, 64, 'word');
-        } else if (stem.length >= 1 && Object.hasOwn(KO_EMOJI_INDEX, stem)) {
-          const picked = pickOne(KO_EMOJI_INDEX[stem].slice(0, 2), rand);
-          pushCandidate(stem.length, 0, stem.length, picked, 64, 'word');
-        } else if (!isMild && !isHype && stem.length >= 2) {
-          const innerIdxMatches = findInnerMatches(
-            stem,
-            (sub, s, e) => Object.hasOwn(KO_EMOJI_INDEX, sub) && !isBlockedInnerMatch(w, s, e),
-            0,
-            5
-          );
-          if (innerIdxMatches.length > 0) {
-            const match = innerIdxMatches[0];
-            pushCandidate(match.end, match.start, match.end, KO_EMOJI_INDEX[match.key][0], 48, 'word');
+        const verbMatch = w.match(ONE_SYL_VERB_RE);
+        if (verbMatch) {
+          const verbStem = verbMatch[1];
+          const pool = ONE_SYLLABLE_VERBS[verbStem];
+          if (pool) {
+            pushCandidate(verbStem.length, 0, verbStem.length, pickOne(pool, rand), 68, 'word');
           }
         }
       }
 
-      // 9. Low-priority grammatical ornaments (past-tense ⏳ only when token has no meaning match; dash ➖)
-      if (isMad) {
-        const hasTokenMeaning = candidates.some(
-          (c) =>
-            c.tokenIndex === ti &&
-            (c.kind === 'word' || c.kind === 'pun' || c.kind === 'custom')
+      const hasTrailingSentencePunct =
+        tokens[ti + 1]?.type === 'punct' && /[.!?]/.test(tokens[ti + 1].value);
+      if (isMad && !hasTrailingSentencePunct) {
+        const endingRule = ENDING_REACTIONS.find((rule) =>
+          rule.endings.some((ending) => w.length > ending.length && w.endsWith(ending))
         );
-        if (n >= 2 && !hasTokenMeaning) {
-          const chars = Array.from(w);
-          const pastIdx = chars.findIndex((ch, idx) => idx < chars.length - 1 && hasPastTenseBatchim(ch));
-          if (pastIdx >= 0) {
-            pushCandidate(pastIdx + 1, pastIdx, pastIdx + 1, '⏳', 44, 'grammar', {
-              isOrnament: true,
-              ornamentKey: 'past_hourglass',
-            });
+        if (endingRule) {
+          const matchedEnding = endingRule.endings.find(
+            (ending) => w.length > ending.length && w.endsWith(ending)
+          );
+          if (matchedEnding) {
+            pushCandidate(
+              n,
+              n - matchedEnding.length,
+              n,
+              pickOne(endingRule.emojis, rand),
+              42,
+              'grammar',
+              { isOrnament: true, ornamentKey: 'ending' }
+            );
           }
         }
+      }
+    }
 
-        const dashMatch = w.match(/^같(?=은)|^정도로(?=는)|^뺏(?=어)/);
-        if (dashMatch && dashMatch.index !== undefined && n > 1) {
-          const pos = dashMatch.index + dashMatch[0].length;
-          pushCandidate(pos, pos, pos, '➖', 28, 'grammar', {
+    // 8. Rebuilt offline koEmojiIndex fallback (exact/stem incl. 1-syl; inner >= 2 only)
+    if (!firstHit) {
+      if (Object.hasOwn(KO_EMOJI_INDEX, w)) {
+        const picked = pickOne(KO_EMOJI_INDEX[w].slice(0, 2), rand);
+        pushCandidate(n, 0, n, picked, 64, 'word');
+      } else if (stem.length >= 1 && Object.hasOwn(KO_EMOJI_INDEX, stem)) {
+        const picked = pickOne(KO_EMOJI_INDEX[stem].slice(0, 2), rand);
+        pushCandidate(stem.length, 0, stem.length, picked, 64, 'word');
+      } else if (!isMild && !isHype && stem.length >= 2) {
+        const innerIdxMatches = findInnerMatches(
+          stem,
+          (sub, s, e) => Object.hasOwn(KO_EMOJI_INDEX, sub) && !isBlockedInnerMatch(w, s, e),
+          0,
+          5
+        );
+        if (innerIdxMatches.length > 0) {
+          const match = innerIdxMatches[0];
+          pushCandidate(match.end, match.start, match.end, KO_EMOJI_INDEX[match.key][0], 48, 'word');
+        }
+      }
+    }
+
+    // 9. Low-priority grammatical ornaments (past-tense ⏳ only when token has no meaning match; dash ➖)
+    if (isMad) {
+      const hasTokenMeaning = candidates.some(
+        (c) =>
+          c.tokenIndex === ti &&
+          (c.kind === 'word' || c.kind === 'pun' || c.kind === 'custom')
+      );
+      if (n >= 2 && !hasTokenMeaning) {
+        const chars = Array.from(w);
+        const pastIdx = chars.findIndex((ch, idx) => idx < chars.length - 1 && hasPastTenseBatchim(ch));
+        if (pastIdx >= 0) {
+          pushCandidate(pastIdx + 1, pastIdx, pastIdx + 1, '⏳', 44, 'grammar', {
             isOrnament: true,
-            ornamentKey: 'dash',
-          });
-        } else if (isSafeFinalGeon(w)) {
-          pushCandidate(n, n, n, '➖', 28, 'grammar', {
-            isOrnament: true,
-            ornamentKey: 'dash',
+            ornamentKey: 'past_hourglass',
           });
         }
+      }
+
+      const dashMatch = w.match(/^같(?=은)|^정도로(?=는)|^뺏(?=어)/);
+      if (dashMatch && dashMatch.index !== undefined && n > 1) {
+        const pos = dashMatch.index + dashMatch[0].length;
+        pushCandidate(pos, pos, pos, '➖', 28, 'grammar', {
+          isOrnament: true,
+          ornamentKey: 'dash',
+        });
+      } else if (isSafeFinalGeon(w)) {
+        pushCandidate(n, n, n, '➖', 28, 'grammar', {
+          isOrnament: true,
+          ornamentKey: 'dash',
+        });
       }
     }
 
@@ -990,7 +983,7 @@ function transformLine(
   const isPromo = style === 'promo';
   const isMild = style === 'mild';
 
-  const tokens = opts.initialTokens ?? tokenize(src);
+  const tokens = tokenize(src);
   const { candidates, totalSyllables, hasAlert } = collectLineCandidates(
     tokens,
     opts,
@@ -1295,69 +1288,4 @@ export function transformText(
       detectedStyle: style,
     },
   };
-}
-
-/**
- * Reinforces an under-saturated LLM output using the offline engine while keeping
- * existing emoji-bearing tokens untouched and preserving every Hangul syllable.
- */
-export function repairLowDensityOutput(
-  llmText: string,
-  sourceInput: string,
-  style: StyleId,
-  seed = 42026
-): string {
-  const analysis = analyzeInput(sourceInput);
-  const rand = createPrng(seed);
-  const lines = llmText.split('\n');
-
-  return lines
-    .map((line) => {
-      if (!line.trim()) {
-        return line;
-      }
-      // Split on whitespace preserving spaces, keeping tokens that already contain emojis locked
-      const segments = line.split(/(\s+)/);
-      const tokens: TextToken[] = [];
-      const locked = new Set<number>();
-
-      for (const seg of segments) {
-        if (!seg) {
-          continue;
-        }
-        if (/^\s+$/.test(seg)) {
-          tokens.push({ type: 'space', value: seg });
-          continue;
-        }
-        if (splitGraphemes(seg).some(isEmojiGrapheme)) {
-          locked.add(tokens.length);
-          tokens.push({ type: 'other', value: seg });
-          continue;
-        }
-        for (const sub of tokenize(seg)) {
-          tokens.push(sub);
-        }
-      }
-
-      return transformLine(
-        line,
-        {
-          style,
-          density: 100,
-          enablePuns: style !== 'mild',
-          splitWords: style === 'madness',
-          fullwidthNumbers: style === 'promo',
-          stackEmojis: style === 'hype',
-          persona: analysis.persona,
-          theme: analysis.theme,
-          customRules: [],
-          isFirstLiveLine: false,
-          isLastLiveLine: false,
-          lockedTokens: locked,
-          initialTokens: tokens,
-        },
-        rand
-      );
-    })
-    .join('\n');
 }

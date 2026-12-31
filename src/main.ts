@@ -1,19 +1,15 @@
 /**
  * @file src/main.ts
- * @brief Application entry point wiring the zero-config auto-mode meme engine, studio UI, storage, and optional LLM client.
+ * @brief Application entry point wiring the zero-config auto-mode meme engine, studio UI, and local custom-rule storage.
  */
 import './styles/main.css';
-import { countTextStats } from './engine/koreanMorph';
-import { LLM_PRESETS, transformWithLlm, type LlmConfig, type LlmPresetId } from './engine/llmClient';
 import { createRandomSeed } from './engine/prng';
 import { transformText } from './engine/transformer';
 import type { CustomRule } from './engine/types';
 import {
-  hasConfiguredLlm,
+  clearLegacyLlmConfig,
   loadCustomRules,
-  loadLlmConfig,
   saveCustomRules,
-  saveLlmConfig,
 } from './ui/storage';
 import { initThemeToggle } from './ui/theme';
 
@@ -32,43 +28,25 @@ const outputStats = getEl<HTMLSpanElement>('output-stats');
 const clearBtn = getEl<HTMLButtonElement>('clear-btn');
 const rerollBtn = getEl<HTMLButtonElement>('reroll-btn');
 const copyBtn = getEl<HTMLButtonElement>('copy-btn');
-const quickLlmBtn = getEl<HTMLButtonElement>('quick-llm-btn');
-const quickLlmCancelBtn = getEl<HTMLButtonElement>('quick-llm-cancel-btn');
-const quickLlmStatus = getEl<HTMLParagraphElement>('quick-llm-status');
 const dictCount = getEl<HTMLSpanElement>('dict-count');
 const customRuleForm = getEl<HTMLFormElement>('custom-rule-form');
 const ruleKeywordInput = getEl<HTMLInputElement>('rule-keyword');
 const ruleEmojiInput = getEl<HTMLInputElement>('rule-emoji');
 const customRuleEmpty = getEl<HTMLParagraphElement>('custom-rule-empty');
 const customRuleList = getEl<HTMLUListElement>('custom-rule-list');
-const llmUrlInput = getEl<HTMLInputElement>('llm-url');
-const llmModelInput = getEl<HTMLInputElement>('llm-model');
-const llmKeyInput = getEl<HTMLInputElement>('llm-key');
-const llmRunBtn = getEl<HTMLButtonElement>('llm-run-btn');
-const llmCancelBtn = getEl<HTMLButtonElement>('llm-cancel-btn');
-const llmError = getEl<HTMLParagraphElement>('llm-error');
 const liveAnnouncer = getEl<HTMLDivElement>('live-announcer');
-
-const llmPresetRadios = Array.from(
-  document.querySelectorAll<HTMLInputElement>('input[name="llm-preset"]')
-);
 
 const state: {
   seed: number;
   customRules: CustomRule[];
-  llmConfig: LlmConfig;
-  llmConfigured: boolean;
   currentOutput: string;
 } = {
   seed: 42026,
   customRules: loadCustomRules(),
-  llmConfig: loadLlmConfig(),
-  llmConfigured: hasConfiguredLlm(),
   currentOutput: '',
 };
 
 let copyResetTimer: number | null = null;
-let llmAbortController: AbortController | null = null;
 
 function announce(message: string): void {
   liveAnnouncer.textContent = '';
@@ -123,53 +101,6 @@ function renderCustomRules(): void {
   });
 }
 
-function syncLlmInputs(): void {
-  llmPresetRadios.forEach((radio) => {
-    radio.checked = radio.value === state.llmConfig.preset;
-  });
-  llmUrlInput.value = state.llmConfig.baseUrl;
-  llmModelInput.value = state.llmConfig.model;
-  llmKeyInput.value = state.llmConfig.apiKey;
-}
-
-function syncQuickLlmVisibility(): void {
-  quickLlmBtn.hidden = !state.llmConfigured;
-  if (!state.llmConfigured) {
-    quickLlmCancelBtn.hidden = true;
-  }
-}
-
-function setLlmBusy(busy: boolean): void {
-  const label = busy ? '변환 중...' : 'AI 변환';
-  for (const button of [llmRunBtn, quickLlmBtn]) {
-    button.disabled = busy;
-    button.textContent = label;
-    button.setAttribute('aria-busy', String(busy));
-  }
-  llmCancelBtn.hidden = !busy;
-  quickLlmCancelBtn.hidden = !busy || !state.llmConfigured;
-}
-
-function updateLlmConfigFromInputs(): void {
-  state.llmConfig = {
-    ...state.llmConfig,
-    baseUrl: llmUrlInput.value.trim(),
-    model: llmModelInput.value.trim(),
-    apiKey: llmKeyInput.value,
-  };
-  state.llmConfigured = Boolean(state.llmConfig.baseUrl && state.llmConfig.model);
-  saveLlmConfig(state.llmConfig);
-  syncQuickLlmVisibility();
-}
-
-function setLlmError(message: string): void {
-  const hidden = message.length === 0;
-  llmError.textContent = message;
-  llmError.hidden = hidden;
-  quickLlmStatus.textContent = message;
-  quickLlmStatus.hidden = hidden;
-}
-
 async function copyResult(): Promise<void> {
   const text = state.currentOutput;
   if (!text) {
@@ -217,23 +148,21 @@ async function copyResult(): Promise<void> {
   }
 }
 
+clearLegacyLlmConfig();
 initThemeToggle(themeToggle);
 
 sourceInput.addEventListener('input', () => {
-  setLlmError('');
   renderOutput();
 });
 
 clearBtn.addEventListener('click', () => {
   sourceInput.value = '';
-  setLlmError('');
   renderOutput();
   sourceInput.focus();
 });
 
 rerollBtn.addEventListener('click', () => {
   state.seed = createRandomSeed();
-  setLlmError('');
   renderOutput();
   announce('새 조합으로 다시 섞었습니다.');
 });
@@ -273,87 +202,5 @@ customRuleForm.addEventListener('submit', (event) => {
   announce(`${keyword} 규칙을 추가했습니다.`);
 });
 
-llmPresetRadios.forEach((radio) => {
-  radio.addEventListener('change', () => {
-    if (!radio.checked) {
-      return;
-    }
-    const presetId = radio.value as LlmPresetId;
-    const preset = LLM_PRESETS.find((item) => item.id === presetId);
-    if (!preset) {
-      return;
-    }
-    state.llmConfig = {
-      ...state.llmConfig,
-      preset: presetId,
-      baseUrl: preset.id === 'custom' ? state.llmConfig.baseUrl : preset.baseUrl,
-      model: preset.id === 'custom' ? state.llmConfig.model : preset.defaultModel,
-    };
-    state.llmConfigured = Boolean(state.llmConfig.baseUrl && state.llmConfig.model);
-    saveLlmConfig(state.llmConfig);
-    syncLlmInputs();
-    syncQuickLlmVisibility();
-    setLlmError('');
-  });
-});
-
-llmUrlInput.addEventListener('input', updateLlmConfigFromInputs);
-llmModelInput.addEventListener('input', updateLlmConfigFromInputs);
-llmKeyInput.addEventListener('input', updateLlmConfigFromInputs);
-
-async function runLlmTransform(): Promise<void> {
-  updateLlmConfigFromInputs();
-  setLlmError('');
-
-  if (llmAbortController) {
-    llmAbortController.abort();
-  }
-  const controller = new AbortController();
-  llmAbortController = controller;
-  setLlmBusy(true);
-
-  try {
-    const result = await transformWithLlm({
-      input: sourceInput.value,
-      config: state.llmConfig,
-      signal: controller.signal,
-    });
-    state.currentOutput = result.text;
-    resultOutput.textContent = result.text;
-    const stats = countTextStats(result.text);
-    updateStats(stats.charCount, stats.emojiCount);
-    if (result.notice) {
-      setLlmError(result.notice);
-    }
-    announce(result.fellBack ? result.notice ?? '오프라인 결과로 대체했습니다.' : 'AI 변환이 완료되었습니다.');
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'AI 변환 중 오류가 발생했습니다.';
-    setLlmError(message);
-  } finally {
-    if (llmAbortController === controller) {
-      llmAbortController = null;
-    }
-    setLlmBusy(false);
-  }
-}
-
-function cancelLlmTransform(): void {
-  llmAbortController?.abort();
-}
-
-llmRunBtn.addEventListener('click', () => {
-  void runLlmTransform();
-});
-
-quickLlmBtn.addEventListener('click', () => {
-  void runLlmTransform();
-});
-
-llmCancelBtn.addEventListener('click', cancelLlmTransform);
-quickLlmCancelBtn.addEventListener('click', cancelLlmTransform);
-
 renderCustomRules();
-syncLlmInputs();
-syncQuickLlmVisibility();
 renderOutput();

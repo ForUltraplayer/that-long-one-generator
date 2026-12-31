@@ -61,8 +61,6 @@
             <span id="output-stats" class="stats tabular" aria-live="off">0자 · 이모지 0개</span>
           </div>
           <div class="pane-actions">
-            <button id="quick-llm-btn" type="button" class="btn-secondary" hidden>AI 변환</button>
-            <button id="quick-llm-cancel-btn" type="button" class="text-btn text-btn-muted" hidden>취소</button>
             <button id="reroll-btn" type="button" class="btn-secondary">다시 섞기</button>
             <button id="copy-btn" type="button" class="btn-primary">복사</button>
           </div>
@@ -74,7 +72,6 @@
           aria-label="변환 결과"
           tabindex="0"
         ></div>
-        <p id="quick-llm-status" role="alert" class="pane-notice error-text" hidden></p>
       </section>
     </div>
 
@@ -95,49 +92,6 @@
           </form>
           <p id="custom-rule-empty" class="muted-note">등록된 규칙이 없습니다</p>
           <ul id="custom-rule-list" class="rule-list"></ul>
-        </div>
-      </details>
-
-      <details id="llm-drawer" class="drawer">
-        <summary>AI 연동</summary>
-        <div class="drawer-body">
-          <fieldset class="segmented-group llm-preset-group">
-            <legend class="visually-hidden">AI 서버 종류</legend>
-            <label class="seg-option">
-              <input type="radio" name="llm-preset" value="ollama" checked>
-              <span>Ollama</span>
-            </label>
-            <label class="seg-option">
-              <input type="radio" name="llm-preset" value="lmstudio">
-              <span>LM Studio</span>
-            </label>
-            <label class="seg-option">
-              <input type="radio" name="llm-preset" value="custom">
-              <span>직접 입력</span>
-            </label>
-          </fieldset>
-
-          <div class="llm-fields">
-            <div class="field-group">
-              <label for="llm-url">API 주소</label>
-              <input id="llm-url" type="url" placeholder="http://localhost:11434/v1" autocomplete="off">
-            </div>
-            <div class="field-group">
-              <label for="llm-model">모델</label>
-              <input id="llm-model" type="text" placeholder="gemma3" autocomplete="off">
-            </div>
-            <div class="field-group">
-              <label for="llm-key">API 키 (선택)</label>
-              <input id="llm-key" type="password" placeholder="로컬 서버는 비워두세요" autocomplete="off">
-            </div>
-          </div>
-
-          <div class="llm-actions">
-            <button id="llm-run-btn" type="button" class="btn-secondary">AI 변환</button>
-            <button id="llm-cancel-btn" type="button" class="text-btn text-btn-muted" hidden>취소</button>
-            <span class="muted-note">설정은 브라우저에만 저장됩니다</span>
-          </div>
-          <p id="llm-error" class="error-text" hidden></p>
         </div>
       </details>
     </div>

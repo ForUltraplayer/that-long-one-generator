@@ -1,6 +1,6 @@
 # That Long One Generator
 
-Static web app that automatically detects the tone and theme of Korean text and converts it into Korean emoji-meme ("그 긴거" / emojipasta) styles with zero configuration ([Live Demo](https://forultraplayer.github.io/that-long-one-generator/) · [한국어](./README.md)).
+100% offline, client-side static web app with zero network requests that automatically detects the tone and theme of Korean text and converts it into Korean emoji-meme ("그 긴거" / emojipasta) styles with zero configuration ([Live Demo](https://forultraplayer.github.io/that-long-one-generator/) · [한국어](./README.md)).
 
 ## Automatic Styles
 
@@ -21,7 +21,7 @@ Static web app that automatically detects the tone and theme of Korean text and 
 | Theme detection | 16 weighted themes (`detective`, `vampire`, `villain`, `gangster`, `worker`, `romance`, `obsession`, `fan`, `gamer`, `fantasy`, `royal`, `clown`, `cat`, `dog`, `foodie`, `rant`) plus fallback persona `🗿` |
 | Seeded variation | Deterministic Mulberry32 PRNG output for identical seeds; fresh variations on `다시 섞기` |
 | Custom rules | Highest-priority user `keyword -> emoji` overrides saved in `localStorage` |
-| Optional AI mode | Off by default; sends `POST <baseUrl>/chat/completions` only when `AI 변환` is clicked, with Hangul check, 1 retry, offline fallback, and low-density repair |
+| 100% offline | Runs entirely client-side in the browser with zero network requests or external servers |
 | Theme and layout | Follows system color scheme with manual toggle, zero external fonts/CDNs, responsive down to 390px |
 
 ## Getting Started
@@ -49,20 +49,6 @@ npm run preview
 | `npm test` | Runs Vitest unit tests (`--maxWorkers=4`) |
 | `npm run build` | Rebuilds the index, runs `tsc --noEmit`, and outputs static `dist/` with `base: './'` |
 | `npm run preview` | Serves `dist/` locally for preview |
-
-## Optional AI Endpoint
-
-- The app runs offline with zero network requests unless you explicitly click `AI 변환`.
-- If a local Ollama server fails due to CORS, start Ollama with `OLLAMA_ORIGINS=*`.
-- Sends only few-shot examples matching the auto-detected style/theme, wrapping source text in `<원문>` tags.
-- Splits inputs over 300 characters on sentence/newline boundaries.
-- Endpoint URL, model name, and optional API key are stored only in browser `localStorage`.
-
-| Preset | Default Base URL | Default Model |
-|---|---|---|
-| Ollama | `http://localhost:11434/v1` | `gemma3` |
-| LM Studio | `http://localhost:1234/v1` | `local-model` |
-| Custom | User-supplied | User-supplied |
 
 ## Deployment
 

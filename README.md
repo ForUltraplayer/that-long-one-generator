@@ -1,6 +1,6 @@
 # 그 긴거 제네레이터
 
-한국어 문장을 입력하면 어조와 주제를 자동 판별해 이모지 도배 밈(그 긴거) 문체로 변환하는 정적 웹 앱임 ([라이브 데모](https://forultraplayer.github.io/that-long-one-generator/) · [English](./README.en.md))
+한국어 문장을 입력하면 어조와 주제를 자동 판별해 이모지 도배 밈(그 긴거) 문체로 변환하는 100% 오프라인 클라이언트 전용 정적 웹 앱임 ([라이브 데모](https://forultraplayer.github.io/that-long-one-generator/) · [English](./README.en.md))
 
 ## 자동 스타일 판별
 
@@ -21,7 +21,7 @@
 | 테마 자동 판별 | 16개 가중치 테마(추리 · 흡혈귀 · 악당 · 건달 · 직장인 · 연애 · 집착 · 팬 · 게이머 · 판타지 · 왕실 · 광대 · 고양이 · 강아지 · 음식 · 분노) 및 기본 화자 `🗿` |
 | 결정적 섞기 | Mulberry32 시드 PRNG 기반 동일 시드 동일 출력, `다시 섞기` 실행 시 시드 변경 |
 | 내 사전 | 사용자 지정 `단어 → 이모지` 규칙 최우선 적용, `localStorage` 저장 |
-| AI 연동 (선택) | 기본 OFF, `AI 변환` 버튼 클릭 시에만 OpenAI 호환 `/chat/completions` 호출, 한글 보존 1회 재시도 및 오프라인 대체 · 저밀도 보강 포함 |
+| 완전 오프라인 | 브라우저 내 클라이언트 전용 처리, 외부 서버 · 네트워크 요청 0건 |
 | 테마 · 접근성 | 시스템 테마 자동 추종 및 수동 전환, 외부 폰트 · CDN 미사용, 모바일 390px 대응 |
 
 ## 실행 방법
@@ -49,20 +49,6 @@ npm run preview
 | `npm test` | Vitest 단위 테스트 실행(`--maxWorkers=4`) |
 | `npm run build` | 인덱스 재생성 후 TypeScript 검사 및 `dist/` 정적 빌드(`base: './'`) |
 | `npm run preview` | 빌드된 `dist/` 로컬 미리보기 |
-
-## AI 연동 설정
-
-- 기본값은 오프라인 동작이며 `AI 변환` 버튼을 누르기 전까지 외부 요청을 보내지 않음
-- Ollama 로컬 서버 연결 시 CORS 오류가 발생하면 `OLLAMA_ORIGINS=*` 환경변수를 설정한 뒤 다시 실행함
-- 자동 판별된 스타일과 테마에 맞는 `<원문>` 태그 기반 few-shot 예시만 전송함
-- 300자를 넘는 원문은 문장/줄바꿈 단위로 나누어 요청함
-- API 주소 · 모델 · API 키는 브라우저 `localStorage`에만 저장됨
-
-| 프리셋 | 기본 API 주소 | 기본 모델 |
-|---|---|---|
-| Ollama | `http://localhost:11434/v1` | `gemma3` |
-| LM Studio | `http://localhost:1234/v1` | `local-model` |
-| 직접 입력 | 사용자 입력 | 사용자 입력 |
 
 ## 배포
 
