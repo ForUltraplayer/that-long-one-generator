@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      if (savedScheme === 'light' || savedScheme === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (e) {}
+  </script>
+  <title>그 긴거 제네레이터 | 한국어 이모지 밈 변환기</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d9381e'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-size='36'%3E%F0%9F%8D%9D%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <h1 class="brand-title">그 긴거 제네레이터</h1>
+      <button id="theme-toggle" type="button" class="icon-btn theme-toggle">
+        <span class="theme-opt theme-opt-to-dark">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span class="visually-hidden">다크 모드로 전환</span>
+        </span>
+        <span class="theme-opt theme-opt-to-light">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <span class="visually-hidden">라이트 모드로 전환</span>
+        </span>
+      </button>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <div class="workbench">
+      <section class="pane pane-input" aria-labelledby="input-heading">
+        <div class="pane-header">
+          <h2 id="input-heading">원문</h2>
+          <div class="pane-actions">
+            <button id="clear-btn" type="button" class="text-btn text-btn-muted">지우기</button>
+          </div>
+        </div>
+        <textarea
+          id="source-input"
+          aria-labelledby="input-heading"
+          placeholder="문장을 입력하거나 붙여넣으세요"
+          spellcheck="false"
+        ></textarea>
+      </section>
+
+      <section class="pane pane-output" aria-labelledby="output-heading">
+        <div class="pane-header">
+          <div class="pane-title-group">
+            <h2 id="output-heading">결과</h2>
+            <span id="output-stats" class="stats tabular" aria-live="off">0자 · 이모지 0개</span>
+          </div>
+          <div class="pane-actions">
+            <button id="quick-llm-btn" type="button" class="btn-secondary" hidden>AI 변환</button>
+            <button id="quick-llm-cancel-btn" type="button" class="text-btn text-btn-muted" hidden>취소</button>
+            <button id="reroll-btn" type="button" class="btn-secondary">다시 섞기</button>
+            <button id="copy-btn" type="button" class="btn-primary">복사</button>
+          </div>
+        </div>
+        <div
+          id="result-output"
+          class="output-surface"
+          role="region"
+          aria-label="변환 결과"
+          tabindex="0"
+        ></div>
+        <p id="quick-llm-status" role="alert" class="pane-notice error-text" hidden></p>
+      </section>
+    </div>
+
+    <div class="drawers">
+      <details id="dict-drawer" class="drawer">
+        <summary>내 사전 <span id="dict-count" class="summary-meta tabular"></span></summary>
+        <div class="drawer-body">
+          <form id="custom-rule-form" class="rule-form">
+            <div class="field-group">
+              <label for="rule-keyword">단어</label>
+              <input id="rule-keyword" type="text" placeholder="예: 야근" maxlength="20" required autocomplete="off">
+            </div>
+            <div class="field-group field-group-short">
+              <label for="rule-emoji">이모지</label>
+              <input id="rule-emoji" type="text" placeholder="예: 💀🔥" maxlength="12" required autocomplete="off">
+            </div>
+            <button type="submit" class="btn-secondary">추가</button>
+          </form>
+          <p id="custom-rule-empty" class="muted-note">등록된 규칙이 없습니다</p>
+          <ul id="custom-rule-list" class="rule-list"></ul>
+        </div>
+      </details>
+
+      <details id="llm-drawer" class="drawer">
+        <summary>AI 연동</summary>
+        <div class="drawer-body">
+          <fieldset class="segmented-group llm-preset-group">
+            <legend class="visually-hidden">AI 서버 종류</legend>
+            <label class="seg-option">
+              <input type="radio" name="llm-preset" value="ollama" checked>
+              <span>Ollama</span>
+            </label>
+            <label class="seg-option">
+              <input type="radio" name="llm-preset" value="lmstudio">
+              <span>LM Studio</span>
+            </label>
+            <label class="seg-option">
+              <input type="radio" name="llm-preset" value="custom">
+              <span>직접 입력</span>
+            </label>
+          </fieldset>
+
+          <div class="llm-fields">
+            <div class="field-group">
+              <label for="llm-url">API 주소</label>
+              <input id="llm-url" type="url" placeholder="http://localhost:11434/v1" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label for="llm-model">모델</label>
+              <input id="llm-model" type="text" placeholder="gemma3" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label for="llm-key">API 키 (선택)</label>
+              <input id="llm-key" type="password" placeholder="로컬 서버는 비워두세요" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="llm-actions">
+            <button id="llm-run-btn" type="button" class="btn-secondary">AI 변환</button>
+            <button id="llm-cancel-btn" type="button" class="text-btn text-btn-muted" hidden>취소</button>
+            <span class="muted-note">설정은 브라우저에만 저장됩니다</span>
+          </div>
+          <p id="llm-error" class="error-text" hidden></p>
+        </div>
+      </details>
+    </div>
+
+    <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  </main>
+
+  <footer class="site-footer">
+    <p>오프라인 동작 · 외부 전송 없음</p>
+  </footer>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

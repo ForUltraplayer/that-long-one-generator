@@ -1,0 +1,24 @@
+{
+  "name": "that-long-one-generator",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "prep:index": "node scripts/build-ko-index.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/build-ko-index.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --maxWorkers=4"
+  },
+  "dependencies": {
+    "emojibase-data": "^18.0.0",
+    "es-hangul": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
