@@ -89,7 +89,7 @@ const NEXT_WORD_RE = /[^\S\r\n]*(?=[\p{Script=Han}ァ-ヺーA-Za-z])/uy;
 // Words after a changed number that describe the change or open the next stat: `12 → 9 短縮`, `9 HP 200`.
 const NOT_UNIT_RE =
   /(?:上方|下方|上昇|低下|増加|減少|短縮|延長|変更|改善|調整|修正|強化|弱体|アップ|ダウン|プラス|マイナス|HP|MP|ATK|DEF|UP|DOWN|up|down)/y;
-const HONORIFIC_RE = /^(?:さん|ちゃん|くん|さま|たち|チャン|サン)/;
+const HONORIFIC_RE = /^(?:さん|ちゃん|くん|さま|様|たち|チャン|サン)/;
 // Endings that can follow a hiragana word. Anything else means the key is only part of a longer word.
 const HIRAGANA_KEY_TAIL_RE =
   /^(?:$|[^ぁ-ゖ]|[はがをにへともやのねよなわかだてで]|した|して|しか|から|まで|より|けど|って|です|ます|ん|みたい|すぎ|そう|っ)/;
@@ -313,7 +313,11 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
     const before = shadow.slice(Math.max(0, start - GUARD_CONTEXT), start);
     const after = shadow.slice(end);
     if (key.length === 1 && scriptOf(key) === 'han') {
-      if (!(guard?.onlyAfter ?? LONE_KANJI_AFTER).test(after) || HONORIFIC_RE.test(after)) {
+      const honorificAllowed = guard?.allowHonorific === true && HONORIFIC_RE.test(after);
+      if (
+        !honorificAllowed &&
+        (!(guard?.onlyAfter ?? LONE_KANJI_AFTER).test(after) || HONORIFIC_RE.test(after))
+      ) {
         return false;
       }
     }
@@ -385,7 +389,10 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       lexicon.curated,
       start,
       (candidate, end) =>
-        !(isNested && JA_KEY_GUARDS[candidate]?.solo) &&
+        !(
+          isNested &&
+          (JA_KEY_GUARDS[candidate]?.solo || (candidate.length === 1 && scriptOf(candidate) === 'han'))
+        ) &&
         passesGuards(candidate, start, end) &&
         (JA_KEY_GUARDS[candidate]?.adverb ||
           endsCleanly(repeatEnd(candidate, end), (at) =>
@@ -664,6 +671,7 @@ function mergeObjects(tokens: readonly JaToken[]): JaToken[] {
       object.norm.endsWith('を') &&
       token.kind === 'word' &&
       !token.custom &&
+      (!token.hit || token.hit.key === '食べ') &&
       /^\p{Script=Han}[ぁ-ゖー]+$/u.test(token.norm)
     ) {
       merged[merged.length - 1] = {

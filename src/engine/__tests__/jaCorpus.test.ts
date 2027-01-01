@@ -351,14 +351,22 @@ describe('word collisions', () => {
 
   it.each([
     '大会です', '大会議室', '会議資料確認', '一生懸', '一生懸命',
-    '草原', '雑草', '草を刈る', '草津', '草野球', '庭の草', '大草原を走る', '枯れ草', 'ほうれん草', 'ねむりたい', 'けむり', 'かたつむりょう', 'むりょう', 'くまなく',
+    '草原', '雑草', '草を刈る', '草津', '草野球', '庭の草', '枯れ草', 'ほうれん草', 'ねむりたい', 'けむり', 'かたつむりょう', 'むりょう', 'くまなく',
     'https://www.example.jp/草', 'www.example.jp', 'https://example.com/www',
-    'ｶﾞｯﾂ', 'か\u3099んばる', 'マジックショー', '精神', '神様', '神の手', '無理やり', '無理数', '最高裁判所', '人権侵害', '火力発電', '確率',
-    '中', '顔', '女', '男', '手', '人', '中に入る', '山田さん', '桜さん', 'はい', 'だめ', 'あめ', 'ここ', 'すぐ', 'おけ',
+    'ｶﾞｯﾂ', 'か\u3099んばる', 'マジックショー', '精神', '神様', '無理やり', '無理数', '最高裁判所', '人権侵害', '火力発電', '確率',
+    '中', '顔', '中に入る', '山田さん', '桜さん', 'はい', 'だめ', 'あめ', 'ここ', 'すぐ', 'おけ',
     '今度ご飯行こう',
   ])('%s gets none', (text) => {
     for (const seed of SEEDS) {
       expect(ja(text, seed)).toBe(text);
+    }
+  });
+
+  it('keeps 神 and 大草原 silent inside 神の手 and 大草原を走る', () => {
+    for (const seed of SEEDS) {
+      expect(ja('神の手', seed)).toMatch(/^神の手(?:🖐️|✋)$/u);
+      expect(ja('大草原を走る', seed)).toMatch(/^大草原を走る(?:🏃|💨)$/u);
+      expect(insertionsOf('大草原を走る', seed).filter((emoji) => LAUGHS.includes(emoji))).toEqual([]);
     }
   });
 
@@ -585,7 +593,10 @@ describe('document rhythm', () => {
       for (const g of splitGraphemes(ja(text, seed, { style: 'madness' }))) {
         if (isEmojiGrapheme(g)) {
           counts[seen / total <= 0.3 ? 0 : seen / total <= 0.8 ? 1 : 2] += 1;
-        } else if (/[\p{Script=Han}ぁ-ゖァ-ヺー]/u.test(g)) {
+        } else if (
+          /[\p{Script=Han}ぁ-ゖァ-ヺー]/u.test(g) &&
+          !/^[ゃゅょャュョぁぃぅぇぉァィゥェォ]/.test(g)
+        ) {
           seen += 1;
         }
       }
@@ -806,5 +817,198 @@ describe('dictionaries', () => {
 
   it('leaves the Korean tokenizer alone', () => {
     expect(tokenize('会議です')).toEqual([{ type: 'other', value: '会議です' }]);
+  });
+});
+
+describe('narrative expansion, polarity, themes, and re-conversion idempotency', () => {
+  const SYNTHETIC_DARK =
+    'あの日、裏切り者が燃やした手紙は本当に証拠だったのか？金と力に目がくらんだ男は、卑劣な陰謀で仲間を罠にかけた。私は生き残ってしまった。みんなが倒れる中で、一人だけ逃げ出したなんて、恥ずかしい。ごめん。でもそんな結論、認められない！私が払わされた代償は、あまりにも重すぎる。もう人の嘘を信じる気はない。あいつは私から大切な記憶も、約束した未来も奪い去ったんだ。なぜ黙っているんだ、刑事さん？本当に分からないものですね、探偵さん。……まだ終わっていない。今ここで、あの男の仮面を暴き、全部ぶち壊してやる！覚悟しろ、復讐は必ず届けてやる。地獄で会おう、裏切り者。';
+
+  const countWordVsPunct = (source: string, output: string) => {
+    const src = splitGraphemes(source);
+    let si = 0;
+    let word = 0;
+    let punct = 0;
+    let prev = '';
+    for (const g of splitGraphemes(output)) {
+      if (g === src[si]) {
+        prev = g;
+        si += 1;
+      } else if (isEmojiGrapheme(g)) {
+        if (/[。！？!?…〜~・.,]/.test(prev)) {
+          punct += 1;
+        } else {
+          word += 1;
+        }
+      }
+    }
+    return { word, punct, total: word + punct };
+  };
+
+  it.each([
+    ['あの男、', /男(?:👨|🕺)、/u],
+    ['金の力', /金の(?:💰|💴)力(?:💪|⚡)/u],
+    ['人を', /人を(?:👤|🧍)/u],
+    ['手を', /手を(?:🖐️|✋)/u],
+    ['炎は', /炎は🔥/u],
+    ['血が', /血が🩸/u],
+    ['涙が', /涙が(?:💧|😭)/u],
+    ['闇に', /闇に(?:🌑|🖤)/u],
+    ['光を', /光を(?:🔆|🕯️)/u],
+    ['銃を', /銃を🔫/u],
+    ['剣を', /剣を(?:⚔️|🗡️)/u],
+    ['命を', /命を(?:🫀|🕯️)/u],
+    ['罪を', /罪を(?:⛓️|⚖️)/u],
+  ])('matches safe 1-kanji curated noun %s', (text, pattern) => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it.each([
+    ['探偵さん', /探偵さん(?:🕵️|🔍)/u],
+    ['先生さん', /先生さん(?:🧑‍🏫|📚)/u],
+    ['猫ちゃん', /猫ちゃん(?:🐱|🐈)/u],
+    ['姫様', /姫様(?:👸|👑)/u],
+  ])('matches honorific role noun %s', (text, pattern) => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it.each([
+    '男性用', '人間関係', '手段', '火力発電', '一生懸命', '大会議室',
+    '一つ目', '見た目', '落ち着いて', '飛んでもない', '必死', '血液検査',
+    '神様', '山田さん', '桜さん',
+  ])('blocks compound/stem trap %s', (text) => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      expect(ja(text, seed)).toBe(text);
+    }
+  });
+
+  it('prevents bare 1-kanji theme and compound misfires', () => {
+    expect(analyzeInput('必死', 'ja').theme.id).not.toBe('tragedy');
+    expect(analyzeInput('血液検査', 'ja').theme.id).not.toBe('dark');
+    expect(analyzeInput('電気', 'ja').theme.id).not.toBe('dark');
+    for (const seed of SEEDS.slice(0, 10)) {
+      expect(ja('金曜日', seed)).toMatch(/^金曜日(?:🍻|🎉)$/u);
+    }
+  });
+
+  it.each([
+    ['死ななかった', /(?:💀|🥀)/u],
+    ['死にたかった', /(?:💀|🥀)/u],
+    ['生き残って', /(?:🫀|🌱|🩸)/u],
+    ['生き残る', /(?:🫀|🌱|🩸)/u],
+    ['信じる', /(?:🤝|🙏)/u],
+    ['信じた', /(?:🤝|🙏)/u],
+    ['奪い去った', /(?:💔|🏴‍☠️)/u],
+    ['ぶち壊して', /(?:💥|🔨)/u],
+    ['払わされた', /(?:💸|💳)/u],
+    ['捧げた', /(?:🙏|🤲)/u],
+    ['気づく', /(?:💡|👀)/u],
+    ['受け止めて', /(?:🤲|🫂)/u],
+    ['会おう', /(?:🤝|👋)/u],
+    ['認められない', /(?:🙅|🚫)/u],
+    ['分からない', /(?:🤷|❓)/u],
+    ['わからない', /(?:🤷|❓)/u],
+    ['許せない', /(?:💢|🙅)/u],
+    ['信じられない', /(?:🤯|😱)/u],
+    ['届かない', /(?:🥀|💔)/u],
+  ])('matches verb conjugation and polarity override %s', (text, pattern) => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it('keeps callbacks polarity-aware and preserves verb hits after object nouns', () => {
+    const pair = '彼は事実を認めた。でもそんなの認められない。私は分かった。だけど心は分からない。';
+    for (const seed of SEEDS) {
+      const out = ja(pair, seed);
+      const negAdmit = out.match(/認められない([^\s。]*)/)?.[1] ?? '';
+      const negKnow = out.match(/分からない([^\s。]*)/)?.[1] ?? '';
+      if (negAdmit) {
+        expect(negAdmit).not.toMatch(/🙆|⚖️/u);
+        expect(negAdmit).toMatch(/🙅|🚫/u);
+      }
+      if (negKnow) {
+        expect(negKnow).not.toMatch(/💡|👌/u);
+        expect(negKnow).toMatch(/🤷|❓/u);
+      }
+      expect(ja('嘘を信じた', seed)).toMatch(/^嘘を(?:🤥|🎭)信じた(?:🤝|🙏)$/u);
+    }
+  });
+
+  it('detects expanded themes and vetoes hype on dark cues', () => {
+    expect(analyzeInput('地獄の復讐で裏切り者をぶち壊す。', 'ja').theme.id).toBe('dark');
+    expect(analyzeInput('探偵が事件の犯人と証拠を暴いた。', 'ja').theme.id).toBe('detective');
+    expect(analyzeInput('孤独な別れの涙が止まらない。ごめん。', 'ja').theme.id).toBe('tragedy');
+    expect(analyzeInput('大好きだから告白してデートしたい。', 'ja').theme.id).toBe('romance');
+    expect(analyzeInput('テストの宿題と課題が終わらず卒業が危ない。', 'ja').theme.id).toBe('student');
+    expect(analyzeInput('深夜に幽霊と怪物が怖い悪夢で叫んだ。', 'ja').theme.id).toBe('horror');
+    expect(analyzeInput('勇者が魔王の封印を魔法で解いた。', 'ja').theme.id).toBe('fantasy');
+    expect(analyzeInput('子猫と子犬がもふもふで可愛い癒しだ。', 'ja').theme.id).toBe('cute');
+    expect(analyzeInput('推しの新ビジュが尊すぎて地獄の復讐で全部ぶち壊したい。', 'ja')).toMatchObject({
+      theme: { id: 'dark' },
+      style: 'madness',
+    });
+  });
+
+  it('anchors >= 75% of narrative emojis on content words with zero sparkles on dark/neutral prose', () => {
+    expect(analyzeInput(SYNTHETIC_DARK, 'ja').theme.id).toBe('dark');
+    for (const seed of SEEDS.slice(0, 20)) {
+      const output = ja(SYNTHETIC_DARK, seed);
+      expect(readInsertions(SYNTHETIC_DARK, output)).not.toBeNull();
+      const { word, total } = countWordVsPunct(SYNTHETIC_DARK, output);
+      expect(word).toBeGreaterThanOrEqual(25);
+      expect(word / total).toBeGreaterThanOrEqual(0.75);
+      expect(output).not.toContain('✨');
+    }
+    const neutralProse = [
+      '探偵が事件の真実と証拠を探している！',
+      '孤独な別れ、涙が止まらない……。ごめん。',
+      '深夜の怪物が本当に怖い！叫びたい。',
+      '最悪だ！イライラして許せない！',
+      '普通の文書です。確認します！続きも読みます。',
+    ];
+    for (const text of neutralProse) {
+      for (const seed of SEEDS.slice(0, 10)) {
+        expect(ja(text, seed)).not.toContain('✨');
+      }
+    }
+  });
+
+  it('is idempotent on re-conversion and keeps custom rules working next to emojis', () => {
+    const samples = [
+      SYNTHETIC_DARK,
+      '誰？何？',
+      'なんで私だけこんな目に遭うの？どこで何を間違えたって言うの？誰か説明してくれないかな、本当に？',
+      PATCH,
+      RANT,
+      FAN,
+      APOLOGY,
+      NEWS,
+      OJISAN,
+      '地獄👹',
+      '心❤️',
+      '誰？❓',
+      '最高！‼️',
+      '炎🔥',
+    ];
+    for (const text of samples) {
+      for (const seed of SEEDS.slice(0, 10)) {
+        const once = ja(text, seed);
+        const twice = ja(once, seed);
+        expect(twice, `${text} (seed ${seed})`).toBe(once);
+      }
+    }
+    const mixed = '今日は最高👑だった。明日は友達と映画を見る！';
+    for (const seed of SEEDS.slice(0, 10)) {
+      const out = ja(mixed, seed);
+      expect(out).toContain('最高👑');
+      expect(out).not.toMatch(/最高👑\p{Extended_Pictographic}/u);
+      expect(insertionsOf(mixed, seed).length).toBeGreaterThan(0);
+    }
+    expect(ja('地獄👹', 1, { customRules: [rule('地獄', '🔥')] })).toBe('地獄🔥👹');
   });
 });
