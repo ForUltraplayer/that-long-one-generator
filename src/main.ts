@@ -4,7 +4,9 @@
  */
 import './styles/main.css';
 import { isEmojiOnly } from './engine/koreanMorph';
+import { detectLanguage } from './engine/language';
 import { createRandomSeed } from './engine/prng';
+import { removeEmojipasta } from './engine/remover';
 import { transformText } from './engine/transformer';
 import type { CustomRule, Language } from './engine/types';
 import { initLanguageToggle, loadLanguage, UI_COPY } from './ui/i18n';
@@ -25,12 +27,16 @@ function getEl<T extends HTMLElement>(id: string): T {
 
 const languageToggle = getEl<HTMLDivElement>('language-toggle');
 const themeToggle = getEl<HTMLButtonElement>('theme-toggle');
+const modeTabs = getEl<HTMLDivElement>('mode-tabs');
+const modePanel = getEl<HTMLDivElement>('mode-panel');
+const modeTabButtons = [...modeTabs.querySelectorAll<HTMLButtonElement>('[role="tab"][data-mode]')];
 const sourceInput = getEl<HTMLTextAreaElement>('source-input');
 const resultOutput = getEl<HTMLDivElement>('result-output');
 const outputStats = getEl<HTMLSpanElement>('output-stats');
 const clearBtn = getEl<HTMLButtonElement>('clear-btn');
 const rerollBtn = getEl<HTMLButtonElement>('reroll-btn');
 const copyBtn = getEl<HTMLButtonElement>('copy-btn');
+const dictDrawers = getEl<HTMLDivElement>('dict-drawers');
 const dictCount = getEl<HTMLSpanElement>('dict-count');
 const customRuleForm = getEl<HTMLFormElement>('custom-rule-form');
 const ruleKeywordInput = getEl<HTMLInputElement>('rule-keyword');
@@ -39,12 +45,16 @@ const customRuleEmpty = getEl<HTMLParagraphElement>('custom-rule-empty');
 const customRuleList = getEl<HTMLUListElement>('custom-rule-list');
 const liveAnnouncer = getEl<HTMLDivElement>('live-announcer');
 
+type AppMode = 'generate' | 'remove';
+
 const state: {
+  mode: AppMode;
   language: Language;
   seed: number;
   customRules: CustomRule[];
   currentOutput: string;
 } = {
+  mode: 'generate',
   language: loadLanguage(),
   seed: 42026,
   customRules: loadCustomRules(),
@@ -60,7 +70,47 @@ function announce(message: string): void {
   }, 20);
 }
 
+function syncModeUi(): void {
+  const copy = UI_COPY[state.language];
+  const isRemove = state.mode === 'remove';
+  const activeTab = modeTabButtons.find((button) => button.dataset.mode === state.mode);
+  modeTabButtons.forEach((button) => {
+    const selected = button.dataset.mode === state.mode;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
+  if (activeTab) {
+    modePanel.setAttribute('aria-labelledby', activeTab.id);
+  }
+  rerollBtn.hidden = isRemove;
+  dictDrawers.hidden = isRemove;
+  sourceInput.placeholder = isRemove ? copy.removeInputPlaceholder : copy.inputPlaceholder;
+  resultOutput.dataset.placeholder = isRemove ? copy.removeOutputEmpty : copy.outputEmpty;
+}
+
+function setMode(nextMode: AppMode): void {
+  if (state.mode === nextMode) {
+    return;
+  }
+  state.mode = nextMode;
+  syncModeUi();
+  renderOutput();
+}
+
 function renderOutput(): void {
+  if (state.mode === 'remove') {
+    const result = removeEmojipasta(sourceInput.value, { language: state.language });
+    state.currentOutput = result.text;
+    sourceInput.lang = state.language;
+    resultOutput.lang = result.text ? detectLanguage(result.text) : state.language;
+    resultOutput.textContent = result.text;
+    outputStats.textContent = UI_COPY[state.language].removeStats(
+      result.charCount,
+      result.removedCount
+    );
+    return;
+  }
+
   const result = transformText(sourceInput.value, {
     language: state.language,
     seed: state.seed,
@@ -161,6 +211,37 @@ async function copyResult(): Promise<void> {
 clearLegacyLlmConfig();
 initThemeToggle(themeToggle);
 
+modeTabButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    const nextMode: AppMode = button.dataset.mode === 'remove' ? 'remove' : 'generate';
+    setMode(nextMode);
+  });
+});
+
+modeTabs.addEventListener('keydown', (event) => {
+  const currentIndex = modeTabButtons.findIndex((button) => button.dataset.mode === state.mode);
+  if (currentIndex < 0) {
+    return;
+  }
+  let targetIndex = -1;
+  if (event.key === 'ArrowRight') {
+    targetIndex = (currentIndex + 1) % modeTabButtons.length;
+  } else if (event.key === 'ArrowLeft') {
+    targetIndex = (currentIndex - 1 + modeTabButtons.length) % modeTabButtons.length;
+  } else if (event.key === 'Home') {
+    targetIndex = 0;
+  } else if (event.key === 'End') {
+    targetIndex = modeTabButtons.length - 1;
+  }
+  if (targetIndex < 0) {
+    return;
+  }
+  event.preventDefault();
+  const target = modeTabButtons[targetIndex];
+  target.focus();
+  setMode(target.dataset.mode === 'remove' ? 'remove' : 'generate');
+});
+
 sourceInput.addEventListener('input', () => {
   renderOutput();
 });
@@ -228,5 +309,6 @@ initLanguageToggle(languageToggle, state.language, (language) => {
   liveAnnouncer.textContent = '';
   ruleEmojiInput.setCustomValidity('');
   renderCustomRules();
+  syncModeUi();
   renderOutput();
 });

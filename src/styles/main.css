@@ -305,10 +305,52 @@
     max-inline-size: 1240px;
     margin-inline: auto;
     padding-inline: clamp(1rem, 3vw, 2rem);
-    padding-block: 1.25rem 2rem;
+    padding-block: 1rem 2rem;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1rem;
+  }
+
+  .mode-bar {
+    display: flex;
+    align-items: center;
+  }
+
+  .mode-tabs {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-surface);
+    padding: 2px;
+    gap: 2px;
+
+    & [role='tab'] {
+      position: relative;
+      min-block-size: 36px;
+      padding-inline: 1rem;
+      border-radius: calc(var(--radius-sm) - 2px);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--ink-muted);
+      transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+
+      &:hover {
+        color: var(--ink);
+      }
+
+      &[aria-selected='true'] {
+        background-color: var(--accent-soft);
+        color: var(--accent-ink);
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: auto 0.5rem 0;
+          border-block-end: 2.5px solid currentColor;
+        }
+      }
+    }
   }
 
   /* Two-Column Workbench */
@@ -699,6 +741,7 @@
   }
 
   @media (pointer: coarse) {
+    .mode-tabs [role='tab'],
     .btn-primary,
     .btn-secondary,
     .text-btn,
@@ -718,6 +761,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .mode-tabs [role='tab'],
     .icon-btn,
     .text-btn,
     .btn-primary,

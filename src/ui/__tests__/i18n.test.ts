@@ -30,6 +30,19 @@ describe('UI copy', () => {
     expect(source('main.ts')).not.toMatch(/[가-힣]/);
     expect(source('styles/main.css')).not.toMatch(/[가-힣]/);
   });
+
+  it('provides concise mode tab copy, localized remove stats, and accessible initial tab markup', () => {
+    expect(UI_COPY.ko.modeGenerate).toBe('생성');
+    expect(UI_COPY.ko.modeRemove).toBe('제거');
+    expect(UI_COPY.ja.modeGenerate).toBe('生成');
+    expect(UI_COPY.ja.modeRemove).toBe('除去');
+    expect(UI_COPY.ko.removeStats(10, 3)).toBe('10자 · 이모지 3개 제거');
+    expect(UI_COPY.ja.removeStats(10, 3)).toBe('10文字 · 絵文字3個除去');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('id="mode-tab-generate" type="button" role="tab" data-mode="generate" aria-selected="true" aria-controls="mode-panel" tabindex="0"');
+    expect(html).toContain('id="mode-tab-remove" type="button" role="tab" data-mode="remove" aria-selected="false" aria-controls="mode-panel" tabindex="-1"');
+    expect(html).toContain('role="tabpanel" aria-labelledby="mode-tab-generate"');
+  });
 });
 
 describe('custom rule form', () => {

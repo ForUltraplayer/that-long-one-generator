@@ -44,7 +44,14 @@
   </header>
 
   <main class="studio-main">
-    <div class="workbench">
+    <div class="mode-bar">
+      <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="모드" data-i18n-label="mode">
+        <button id="mode-tab-generate" type="button" role="tab" data-mode="generate" aria-selected="true" aria-controls="mode-panel" tabindex="0" data-i18n="modeGenerate">생성</button>
+        <button id="mode-tab-remove" type="button" role="tab" data-mode="remove" aria-selected="false" aria-controls="mode-panel" tabindex="-1" data-i18n="modeRemove">제거</button>
+      </div>
+    </div>
+
+    <div id="mode-panel" class="workbench" role="tabpanel" aria-labelledby="mode-tab-generate">
       <section class="pane pane-input" aria-labelledby="input-heading">
         <div class="pane-header">
           <h2 id="input-heading" data-i18n="input">원문</h2>
@@ -85,7 +92,7 @@
       </section>
     </div>
 
-    <div class="drawers">
+    <div id="dict-drawers" class="drawers">
       <details id="dict-drawer" class="drawer">
         <summary><span data-i18n="dict">내 사전</span> <span id="dict-count" class="summary-meta tabular"></span></summary>
         <div class="drawer-body">
