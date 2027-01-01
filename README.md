@@ -60,7 +60,10 @@ npm run preview
 
 ## 라이선스 및 출처
 
+- 본 프로젝트는 [MIT License](LICENSE)를 따르며, 서드파티 오픈소스 및 Unicode 데이터 전문은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 기재함
+
 | 항목 | 라이선스 | 용도 |
 |---|---|---|
 | `emojibase-data` | MIT (Unicode 데이터 기반) | 오프라인 한국어 이모지 키워드 인덱스 생성 원본 |
 | `es-hangul` | MIT | 한글 자소 분해 및 받침 판별 |
+| Unicode Emoji · CLDR | Unicode License v3 | `emojibase-data` 한국어 이모지 라벨 · 태그 원본 |

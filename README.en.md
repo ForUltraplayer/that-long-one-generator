@@ -58,9 +58,13 @@ npm run preview
 - `.github/workflows/deploy-pages.yml` automatically builds and deploys to GitHub Pages on pushes to `main` or manual `workflow_dispatch`.
 - `vite.config.ts` uses `base: './'`, so `dist/` can be deployed directly to any static host or subpath.
 
-## Attributions
+## License & Attributions
 
-| Package | License | Role |
+- Project license: [MIT License](LICENSE)
+- Full third-party notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+| Component | License | Role |
 |---|---|---|
 | `emojibase-data` | MIT (derived from Unicode data) | Offline Korean emoji keyword index source |
 | `es-hangul` | MIT | Hangul jamo disassembly and batchim checks |
+| Unicode Emoji & CLDR Data | Unicode License v3 | Upstream Korean emoji annotations compiled by `emojibase-data` |
