@@ -10,6 +10,7 @@ import { countTextStats, isEmojiGrapheme, isEmojiOnly, splitGraphemes, tokenize 
 import { detectLanguage } from '../language';
 import { createPrng, pickOne } from '../prng';
 import { planDocument } from '../rhetoric';
+import { removeEmojipasta } from '../remover';
 import { analyzeInput, transformText } from '../transformer';
 import type { CustomRule, TransformOptions } from '../types';
 import { KO_GOLDEN_INPUTS } from './koGoldenInputs';
@@ -1346,6 +1347,134 @@ describe('external review improvements (period-before, pure-kanji, halfwidth-kat
       expect(multi).not.toMatch(/\p{Extended_Pictographic}。🙇/u);
       expect(multi).not.toMatch(/努めます。\p{Extended_Pictographic}/u);
       expect(ja(multi, seed)).toBe(multi);
+    }
+  }, 20_000);
+});
+
+describe('mixed-script prefix and post-negation antonym collision protection (JA, 24 types)', () => {
+  const allSeeds = [...Array.from({ length: 100 }, (_, i) => i), 42026];
+
+  const assertRemoverRoundTrip = (source: string, output: string, label: string): void => {
+    const cleaned = removeEmojipasta(output, { language: 'ja' });
+    expect(splitGraphemes(cleaned.text).filter(isEmojiGrapheme), `${label} leftover emoji`).toEqual([]);
+    expect(cleaned.text, `${label} text loss`).toBe(source);
+    const pass2 = removeEmojipasta(cleaned.text, { language: 'ja' });
+    expect(pass2.text, `${label} remover pass2`).toBe(cleaned.text);
+    expect(pass2.removedCount, `${label} remover pass2 count`).toBe(0);
+  };
+
+  it('blocks all 6 mixed-script prefix collisions (未, 非, ノー) across 101 seeds', () => {
+    const mixedCases: readonly [string, RegExp][] = [
+      ['これは未チェックです', /☑️|✅/u],
+      ['未アップデート', /🆕/u],
+      ['非オタクだよ', /🤓/u],
+      ['非ゲーム分野の', /🎮/u],
+      ['非カップル向けの', /💑|💏/u],
+      ['ノー残業デー', /🌙/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [text, banned] of mixedCases) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} subseq seed ${seed} -> ${out}`).not.toBeNull();
+        expect(out, `${text} seed ${seed} -> ${out}`).not.toMatch(banned);
+        expect(ja(out, seed), `${text} pass2 seed ${seed}`).toBe(out);
+        assertRemoverRoundTrip(text, out, `${text} seed ${seed}`);
+      }
+    }
+  }, 20_000);
+
+  it('blocks all 18 P0 post-negation collisions across 101 seeds', () => {
+    const bannedPos = /🏆|🎉|🌸|✅|😍|😊|😆|💕|👔|👍|📌|👀|🎫/;
+    const postNegCases = [
+      '勝利ならず',
+      '優勝ならず',
+      '合格ならず',
+      '当選ならず',
+      '合格は無理だった',
+      '内定ゼロ',
+      '内定がない',
+      '当選しなかった',
+      '承認されていない',
+      '承認されなかった',
+      '完了していない',
+      '完了してません',
+      '確認していません',
+      '好きじゃなくなった',
+      'うれしくないよ',
+      'うれしくなかった',
+      '楽しめない',
+      '楽しめなかった',
+    ];
+    for (const seed of allSeeds) {
+      for (const text of postNegCases) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} subseq seed ${seed} -> ${out}`).not.toBeNull();
+        expect(out, `${text} seed ${seed} -> ${out}`).not.toMatch(bannedPos);
+        expect(ja(out, seed), `${text} pass2 seed ${seed}`).toBe(out);
+        assertRemoverRoundTrip(text, out, `${text} seed ${seed}`);
+      }
+    }
+  }, 20_000);
+
+  it('preserves positive controls, non-negated guards, existing negative forms, and custom rules', () => {
+    const positiveControls: readonly [string, RegExp][] = [
+      ['チェック', /☑️|✅/u],
+      ['アップデート', /🆕|🔄/u],
+      ['オタク', /🤓|💖/u],
+      ['ゲーム', /🎮|🕹️/u],
+      ['カップル', /💑|💏/u],
+      ['残業', /🌙|💀/u],
+      ['是非チェックして', /☑️|✅/u],
+      ['スノー残業', /🌙|💀/u],
+      ['合格', /🎉|🌸/u],
+      ['当選', /🎉|🎫/u],
+      ['内定', /🎉|👔/u],
+      ['承認', /✅|👍/u],
+      ['完了', /✅|📌/u],
+      ['確認', /✅|👀/u],
+      ['嬉しい', /😊|🎉/u],
+      ['うれしい', /😊|🎉/u],
+      ['楽しい', /😆|🎉/u],
+      ['合格したら必ず報告', /🎉|🌸/u],
+      ['推しが尊すぎて無理無理無理', /🫠|😭/u],
+      ['失恋', /💔/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [text, expected] of positiveControls) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} subseq seed ${seed} -> ${out}`).not.toBeNull();
+        expect(out, `${text} seed ${seed} -> ${out}`).toMatch(expected);
+        expect(ja(out, seed), `${text} pass2 seed ${seed}`).toBe(out);
+      }
+      for (const neg of ['不合格', '不味い', '不満足']) {
+        const out = ja(neg, seed);
+        expect(readInsertions(neg, out), `${neg} subseq seed ${seed}`).not.toBeNull();
+        expect(out, `${neg} seed ${seed}`).not.toMatch(/🎉|🌸|😋|😊|😆/u);
+      }
+      const custom = ja('未チェック', seed, { customRules: [rule('チェック', '🦊')] });
+      expect(custom, `custom rule seed ${seed}`).toContain('チェック🦊');
+    }
+  }, 20_000);
+
+  it('fixes Astra 6.3 Japanese clause-boundary and が無理 edge cases across 101 seeds', () => {
+    const positiveCases: readonly [string, RegExp][] = [
+      ['当選したけど行けない', /🎉|🎫/u],
+      ['当選者が少ない', /🎉|🎫/u],
+      ['確認したら問題ない', /✅|👀/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [text, expected] of positiveCases) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} subseq seed ${seed} -> ${out}`).not.toBeNull();
+        expect(out, `${text} seed ${seed} -> ${out}`).toMatch(expected);
+        expect(ja(out, seed), `${text} pass2 seed ${seed}`).toBe(out);
+        assertRemoverRoundTrip(text, out, `${text} seed ${seed}`);
+      }
+      const gaMuri = ja('合格が無理だった', seed);
+      expect(readInsertions('合格が無理だった', gaMuri), `合格が無理だった subseq seed ${seed}`).not.toBeNull();
+      expect(gaMuri, `合格が無理だった seed ${seed} -> ${gaMuri}`).not.toMatch(/🎉|🌸/u);
+      expect(ja(gaMuri, seed), `合格が無理だった pass2 seed ${seed}`).toBe(gaMuri);
+      assertRemoverRoundTrip('合格が無理だった', gaMuri, `合格が無理だった seed ${seed}`);
     }
   }, 20_000);
 });

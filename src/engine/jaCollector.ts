@@ -8,6 +8,7 @@ import {
   JA_HYPE_STACK_KEYS,
   JA_LEXICON,
   JA_POSITIVE_KEYS,
+  JA_SCOPED_POSITIVE_KEYS,
   JA_THEMES,
   JA_WEAK_KEYS,
   LAUGHING_KEYS,
@@ -68,7 +69,16 @@ const JA_DARK_VETO_RE =
   /地獄|殺[しさすせ]|殺人|復讐|裏切|卑劣|絶望|残酷|狂気|処刑|破滅|死[なにんぬ]|生き残|呪い|悪夢|終了|離れる|卒業|引退|苦し|辛[いく]|一区切り|今月末をもって|活動を終了|お別れ|嫌いになりたくない/;
 
 const JA_NEGATING_AFTER_RE =
-  /(?:ない(?:です|でした|から|けど|し|んだ|よ|ね|の|で|って|と|なら|もん|わ)?|ません(?:でした)?|なかった|なくて|なく(?:なる|て)|できず|できない|できなかっ|つもりはない|気はない|わけじゃない|わけではな|ひとつも?ない|なんてな[いく]|来ない|こない|台無し|（皮肉）|\(皮肉\)|と誤解|なんて誤解)/;
+  /(?:ない(?:です|でした|から|けど|し|んだ|よ|ね|の|で|って|と|なら|もん|わ)?|ません(?:でした)?|なかった|なくて|なく(?:なる|なっ|て)|できず|できない|できなかっ|つもりはない|気はない|わけじゃない|わけではな|ひとつも?ない|なんてな[いく]|来ない|こない|台無し|（皮肉）|\(皮肉\)|と誤解|なんて誤解)/;
+
+const JA_IMMEDIATE_NEG_AFTER_RE =
+  /^(?:(?:は|も|が|なんて|には|では)?(?:ならず|ゼロ)|(?:は|が|も|なんて|には|では)無理|じゃなくなっ|ではなくなっ|しなかった|されていない|されなかった|していない|してません|していません|がない|もない|はない)/;
+
+const JA_SCOPED_SELF_NEG_RE =
+  /(?:く(?:ない|なかった|なくて|なく(?:なる|なっ|て)|ありません)|[めま](?:ない|なかった|なくて|ません|ず)|みません(?:でした)?)/;
+
+const JA_SCOPED_POST_NEG_RE =
+  /^(?:(?:は|が|も|なんて|には|では)?(?:ならず|ゼロ)|(?:は|が|も|なんて|には|では)無理|(?:は|が|も|なんて|には|では)?(?:ない(?:です|でした|よ|ね|から|けど|し|んだ|の|で|って|と|なら|もん|わ)?|なかった|なくて|なく(?:なる|なっ|て)|ありません)|(?:は|も)?(?:し|でき|され|して(?:い)?|されて(?:い)?|できて(?:い)?)(?:ない|なかった|なくて|ません|ず)|じゃな[いく]|ではな[いく]|じゃなくなっ|ではなくなっ|わけじゃな[いく]|わけではな[いく])/;
 
 const RULES: DocumentRules = {
   // Japanese puts no space after a stop, so the next word never cancels it.
@@ -458,7 +468,32 @@ function collectJapanese(
 
     if (token.hit) {
       const { key, isCurated, repeats } = token.hit;
-      if (JA_POSITIVE_KEYS.has(key)) {
+      const prevToken = tokens[ti - 1];
+      if (
+        prevToken?.kind === 'word' &&
+        (prevToken.norm.endsWith('未') ||
+          /(?<!是)非$/.test(prevToken.norm) ||
+          prevToken.norm === 'ノー')
+      ) {
+        return;
+      }
+      if (JA_SCOPED_POSITIVE_KEYS.has(key)) {
+        if (JA_SCOPED_SELF_NEG_RE.test(token.norm)) {
+          return;
+        }
+        const nextToken = tokens[ti + 1]?.kind === 'space' ? tokens[ti + 2] : tokens[ti + 1];
+        const nextPart =
+          nextToken &&
+          nextToken.kind !== 'stop' &&
+          !(nextToken.kind === 'punct' && /[、,，]/.test(nextToken.norm))
+            ? nextToken.norm
+            : '';
+        const immediate = `${token.norm}${nextPart}`;
+        const immediateAfter = immediate.startsWith(key) ? immediate.slice(key.length) : '';
+        if (immediateAfter.length > 0 && JA_SCOPED_POST_NEG_RE.test(immediateAfter)) {
+          return;
+        }
+      } else if (JA_POSITIVE_KEYS.has(key)) {
         const aheadParts = [token.norm];
         let seen = 0;
         for (let k = ti + 1; k < tokens.length && seen < 3; k += 1) {
@@ -472,7 +507,12 @@ function collectJapanese(
           aheadParts.push(next.norm);
           seen += 1;
         }
-        if (JA_NEGATING_AFTER_RE.test(aheadParts.join(''))) {
+        const immediate = aheadParts.slice(0, 2).join('');
+        const immediateAfter = immediate.startsWith(key) ? immediate.slice(key.length) : '';
+        if (
+          JA_NEGATING_AFTER_RE.test(aheadParts.join('')) ||
+          (immediateAfter.length > 0 && JA_IMMEDIATE_NEG_AFTER_RE.test(immediateAfter))
+        ) {
           return;
         }
       }

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { isEmojiGrapheme, isHangulSyllable, splitGraphemes, tokenize } from '../koreanMorph';
 import { planDocument } from '../rhetoric';
+import { removeEmojipasta } from '../remover';
 import { analyzeInput, transformText } from '../transformer';
 
 const SPEC =
@@ -963,6 +964,605 @@ describe('swarm QA P0/P1/P2 regressions (KO)', () => {
     ];
     for (const [token, pattern] of cases) {
       expect(render(token, 42026), token).toMatch(pattern);
+    }
+  });
+});
+
+describe('theater (연뮤) and prayer (기도문) support', () => {
+  const allSeeds = [...Array.from({ length: 100 }, (_, i) => i), 42026];
+  const chantSeeds = [0, 1, 7, 19, 42026];
+  const assertRemoverRoundTrip = (source: string, output: string, label: string): void => {
+    const cleaned = removeEmojipasta(output, { language: 'ko' });
+    expect(splitGraphemes(cleaned.text).filter(isEmojiGrapheme), `${label} leftover emoji`).toEqual([]);
+    expect(cleaned.text.replace(/[^가-힣0-9]/g, ''), `${label} text loss`).toBe(
+      source.replace(/[^가-힣0-9]/g, '')
+    );
+    const pass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(pass2.text, `${label} remover pass2`).toBe(cleaned.text);
+    expect(pass2.removedCount, `${label} remover pass2 count`).toBe(0);
+  };
+
+  it('transforms ticketing prayer chants vividly with strict pass-2 idempotency and remover round-trip', () => {
+    const chant =
+      '티켓팅의 신이시여 오늘 피켓팅에서 포도알을 내려주소서 이선좌는 물러가고 중블 1열을 허락하소서';
+    expect(analyzeInput(chant, 'ko')).toMatchObject({
+      theme: { id: 'theater' },
+      persona: '🎭',
+      style: 'madness',
+    });
+    const required = [
+      '티켓팅🎫⚡',
+      '신이시여👑🙏✨',
+      '피켓팅🎫🔥',
+      '포도알🍇🎫',
+      '내려주소서🙏✨',
+      '이선좌💀😭',
+      '물러가고🚫💨',
+      '중블🎯💺',
+      '허락하소서🙏✨',
+    ];
+    for (const seed of allSeeds) {
+      const once = transformText(chant, { language: 'ko', seed });
+      const twice = transformText(once.text, { language: 'ko', seed });
+      for (const piece of required) {
+        expect(once.text, `chant seed ${seed} missing ${piece}: ${once.text}`).toContain(piece);
+      }
+      expect(twice.text, `chant pass2 seed ${seed}`).toBe(once.text);
+      expect(twice.stats.detectedTheme).toBe(once.stats.detectedTheme);
+      expect(twice.stats.detectedStyle).toBe(once.stats.detectedStyle);
+      expect(twice.stats.appliedPersona).toBe(once.stats.appliedPersona);
+      assertRemoverRoundTrip(chant, once.text, `chant seed ${seed}`);
+    }
+    for (const repeated of [`${chant}\n${chant}\n${chant}`, `${chant} ${chant} ${chant}`]) {
+      for (const seed of chantSeeds) {
+        const once = transformText(repeated, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(twice.text, `chant x3 pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(repeated, once.text, `chant x3 seed ${seed}`);
+      }
+    }
+  });
+
+  it('transforms theater viewing posts vividly with strict pass-2 idempotency and remover round-trip', () => {
+    const post =
+      '연뮤덕 자첫하러 대학로 대극장 갔는데 커튼콜에서 오페라글라스 들고 울다가 텅장돼서 회전문 도는 중 관크만 제발 없기를';
+    expect(analyzeInput(post, 'ko')).toMatchObject({
+      theme: { id: 'theater' },
+      persona: '🎭',
+    });
+    const required = [
+      '연뮤덕🎭💖',
+      '자첫🎭✨',
+      '대학로🎭🏮',
+      '대극장🏛️🎭',
+      '커튼콜👏💐',
+      '오페라글라스🔭✨',
+      '텅장💸🕳️',
+      '회전문🌀🚪',
+      '관크🤬🔇',
+    ];
+    for (const seed of allSeeds) {
+      const once = transformText(post, { language: 'ko', seed });
+      const twice = transformText(once.text, { language: 'ko', seed });
+      for (const piece of required) {
+        expect(once.text, `theater post seed ${seed} missing ${piece}: ${once.text}`).toContain(piece);
+      }
+      expect(twice.text, `theater post pass2 seed ${seed}`).toBe(once.text);
+      expect(twice.stats.detectedTheme).toBe(once.stats.detectedTheme);
+      expect(twice.stats.detectedStyle).toBe(once.stats.detectedStyle);
+      expect(twice.stats.appliedPersona).toBe(once.stats.appliedPersona);
+      assertRemoverRoundTrip(post, once.text, `theater post seed ${seed}`);
+    }
+    for (const repeated of [`${post}\n${post}\n${post}`, `${post} ${post} ${post}`]) {
+      for (const seed of chantSeeds) {
+        const once = transformText(repeated, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(twice.text, `theater post x3 pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(repeated, once.text, `theater post x3 seed ${seed}`);
+      }
+    }
+  });
+
+  it('transforms generic prayer chants with prayer theme and strict pass-2 idempotency', () => {
+    const prayer = '낚시의 신이시여 나쁜 놈들 돈을 뺏어 불우한 우리를 도우소서';
+    expect(analyzeInput(prayer, 'ko')).toMatchObject({
+      theme: { id: 'prayer' },
+      persona: '🙏',
+    });
+    for (const seed of allSeeds) {
+      const once = transformText(prayer, { language: 'ko', seed });
+      const twice = transformText(once.text, { language: 'ko', seed });
+      expect(once.text, `prayer seed ${seed}`).toContain('낚시🎣🐟');
+      expect(once.text, `prayer seed ${seed}`).not.toContain('🦦');
+      expect(once.text, `prayer seed ${seed}`).toContain('신이시여👑🙏✨');
+      expect(once.text, `prayer seed ${seed}`).toContain('불우한😢💦');
+      expect(once.text, `prayer seed ${seed}`).toContain('도우소서🙏✨');
+      expect(twice.text, `prayer pass2 seed ${seed}`).toBe(once.text);
+      expect(twice.stats.detectedTheme).toBe(once.stats.detectedTheme);
+      expect(twice.stats.detectedStyle).toBe(once.stats.detectedStyle);
+      expect(twice.stats.appliedPersona).toBe(once.stats.appliedPersona);
+      assertRemoverRoundTrip(prayer, once.text, `prayer seed ${seed}`);
+    }
+    for (const repeated of [`${prayer}\n${prayer}\n${prayer}`, `${prayer} ${prayer} ${prayer}`]) {
+      for (const seed of chantSeeds) {
+        const once = transformText(repeated, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(twice.text, `prayer x3 pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(repeated, once.text, `prayer x3 seed ${seed}`);
+      }
+    }
+  });
+
+  it('maps full theater, prayer, and context-guarded positive vocabulary cleanly', () => {
+    const vocabCases: readonly [string, RegExp, string?][] = [
+      ['이결좌 당함', /이결좌💀💸/u],
+      ['취켓팅 성공하자', /취켓팅🎫🙏/u],
+      ['취소표 떴다', /취소표🎟️✨/u],
+      ['시방석 걸렸다', /시방석👀🚧/u],
+      ['시야방해 심하다', /시야방해👀🚧/u],
+      ['뮤지컬 오늘 단차가 좋다', /단차📐👀/u],
+      ['이번 가챠 단차로 폭사했다', /단차(?:🎲|🎰)/u],
+      ['지연입장 했다', /지연입장🏃💨🚪/u],
+      ['연뮤 최고다', /연뮤🎭🎟️/u],
+      ['뮤지컬 보러 간다', /뮤지컬🎭🎶/u],
+      ['연극 재미있다', /연극🎭🎬/u],
+      ['회전러 되었다', /회전러🌀🎭/u],
+      ['자둘 하러 간다', /자둘🎭✌️/u],
+      ['자셋 하러 대학로 간다', /자셋🎭✨/u],
+      ['자첫자막 예정', /자첫자막🎭✨/u],
+      ['종일반 달린다', /종일반🎭🔥/u, '종🔔일1️⃣반'],
+      ['커튼콜데이 최고', /커튼콜데이📸👏/u],
+      ['소극장 공연이다', /소극장🎭✨/u],
+      ['앙상블 멋지다', /앙상블🎭🎶/u],
+      ['오케스트라 연주 좋다', /오케스트라🎻🎶/u, '🪈'],
+      ['프레스콜 영상 봤다', /프레스콜📸🎭/u],
+      ['프리뷰 할인이다', /프리뷰🎟️✨/u],
+      ['총막 눈물 난다', /총막🎭😭💐/u],
+      ['막공 보러 간다', /막공🎭💐/u],
+      ['첫공 기대된다', /첫공🎭🎉/u],
+      ['첫공에서 만났다', /첫공🎭🎉에서/u],
+      ['캐스팅 떴다', /캐스팅🎭📋/u],
+      ['캐슷 최고다', /캐슷🎭✨/u],
+      ['복을 주소서', /주소서🙏✨/u],
+      ['굽어살피소서', /굽어살피소서🙏👑/u],
+      ['보우하소서', /보우하소서🙏✨/u],
+      ['이루어주소서', /이루어주소서🙏🌟/u],
+      ['은혜를 베푸소서', /베푸소서🙏✨/u],
+      ['비나이다', /비나이다🙏💦/u],
+      ['기도문 외운다', /기도문🙏📜/u],
+      ['악귀는 물러가라', /물러가라🚫💨/u],
+      ['지켜주소서', /주소서🙏✨/u],
+      ['보호하소서', /하소서🙏✨/u],
+      ['대학로 뮤지컬 오늘 자막 보러 간다', /자막🎭💐/u],
+      ['오글 챙겨서 대극장 간다', /오글🔭✨/u],
+      ['오글로 표정 다 봤어', /오글🔭✨로/u],
+      ['대표 넘버가 너무 좋다', /넘버🎵🎭가/u],
+      ['대극장 뮤지컬 오케 라이브 최고', /오케🎻🎶/u],
+      ['뮤지컬 오늘 페어가 레전드', /페어🎭🤝가/u],
+      ['취켓팅 실패해서 중블 양도 구해요', /양도🎟️🤝/u],
+      ['오늘 본진 막공 보러 대학로 간다', /본진👑💖/u],
+      ['대학로 뮤지컬 끝나고 퇴근길 기다렸다', /퇴근길🎭👋/u],
+      ['좋아하는 배우 퇴근길 기다렸다', /퇴근길🎭👋/u],
+      ['밥 먹고 피켓팅해서 포도알 잡았다', /포도알🍇🎫/u],
+    ];
+    for (const [text, pattern, banned] of vocabCases) {
+      const out = render(text, 42026);
+      expect(out, `${text} -> ${out}`).toMatch(pattern);
+      if (banned) {
+        expect(out, `${text} banned ${banned}`).not.toContain(banned);
+      }
+      const twice = transformText(out, { language: 'ko', seed: 42026 });
+      expect(twice.text, `${text} pass2`).toBe(out);
+    }
+    const shortPrayer = render('신이시여 도우소서', 42026);
+    expect(shortPrayer).toContain('신이시여👑🙏✨');
+    expect(shortPrayer).toContain('도우소서🙏✨');
+  });
+
+  it('guards everyday Korean words against theater and prayer collisions across 101 seeds', () => {
+    const guards: readonly [string, RegExp][] = [
+      ['영어 자막 켜줘', /(?:🎭|💐|😭|😴)/u],
+      ['자막 켜줘', /(?:🎭|💐|😭|😴)/u],
+      ['뮤지컬 영어 자막 켜줘', /자막(?:🎭|💐|😭|😴)/u],
+      ['뮤지컬 자막이 안 나와', /자막(?:🎭|💐|😭|😴)/u],
+      ['뮤지컬 자막을 켰어', /자막(?:🎭|💐|😭|😴)/u],
+      ['뮤지컬 자막이 잘 안 보여', /자막(?:🎭|💐|😭|😴)/u],
+      ['뮤지컬 자막을 껐어', /자막(?:🎭|💐|😭|😴)/u],
+      ['자막공유', /(?:🎭|💐|😭|😴)/u],
+      ['진짜 오글거려', /(?:🔭|🛣️)/u],
+      ['오글거리다', /(?:🔭|🛣️)/u],
+      ['오글오글', /(?:🔭|🛣️)/u],
+      ['오케이 알겠어', /(?:🎻|🎶)/u],
+      ['오케 알겠어', /(?:🎻|🎶)/u],
+      ['뮤지컬 오케이', /오케이(?:🎻|🎶)/u],
+      ['넘버원', /(?:🎵|🎭)/u],
+      ['넘버링 작업', /(?:🎵|🎭)/u],
+      ['폰 넘버 알려줘', /(?:🎵|🎭)/u],
+      ['카드 넘버 확인', /(?:🎵|🎭)/u],
+      ['전화 넘버', /(?:🎵|🎭)/u],
+      ['차량 넘버 확인', /(?:🎵|🎭)/u],
+      ['직장 퇴근길 너무 막힌다', /🎭👋/u],
+      ['회사 퇴근길에 뮤지컬 보러 간다', /퇴근길🎭👋/u],
+      ['고기 양도 넉넉', /🎟️🤝/u],
+      ['양도소득세 신고', /🎟️🤝/u],
+      ['블루투스 페어링', /🎭🤝/u],
+      ['페어플레이', /🎭🤝/u],
+      ['커플 페어 룩 입고 뮤지컬 봤어', /페어🎭🤝/u],
+      ['커플 페어 링 끼고 뮤지컬 봤어', /페어🎭🤝/u],
+      ['페어 매치', /페어🎭🤝/u],
+      ['아군 본진 수비하자', /👑💖/u],
+      ['여자둘이 걷는다', /🎭/u],
+      ['여자셋이 걷는다', /🎭/u],
+      ['혈관크기 측정', /🎭|🤬🔇/u],
+      ['혈관크기 측정 후 퇴근길', /🎭/u],
+      ['배우자와 퇴근길에 통화했다', /🎭/u],
+      ['피아노 배우러 퇴근길에 갔다', /🎭/u],
+      ['영어 배우고 퇴근길에 집 갔다', /🎭/u],
+      ['어린이집 종일반', /(?:🎭|🔥|🔔|1️⃣)/u],
+      ['유치원 종일반 신청', /(?:🎭|🔥|🔔|1️⃣)/u],
+      ['포도알을 씻어 먹었다', /(?:🎫|🎭)/u],
+      ['샤인머스캣 포도알이 달콤하다', /(?:🎫|🎭)/u],
+      ['첫공개 티저 봤다', /(?:첫공🎭🎉|🎭)/u],
+      ['배송 주소서식 확인', /(?:🙏|✨|🎭)/u],
+      ['단차로 뽑았다', /(?:📐|👀|🎭)/u],
+    ];
+    const nonTheaterInputs: readonly string[] = [
+      '여자둘이 걷는다',
+      '여자셋이 걷는다',
+      '혈관크기 측정',
+      '혈관크기 측정 후 퇴근길',
+      '배우자와 퇴근길에 통화했다',
+      '피아노 배우러 퇴근길에 갔다',
+      '어린이집 종일반',
+      '포도알을 씻어 먹었다',
+      '첫공개 티저 봤다',
+      '배송 주소서식 확인',
+      '단차로 뽑았다',
+      '영어 자막 켜줘',
+      '자막공유',
+      '폰 넘버 알려줘',
+      '카드 넘버 확인',
+      '전화 넘버',
+    ];
+    for (const text of nonTheaterInputs) {
+      expect(analyzeInput(text, 'ko').theme.id, `${text} theme`).not.toBe('theater');
+    }
+    expect(analyzeInput('배송 주소서식 확인', 'ko').theme.id).not.toBe('prayer');
+    for (const seed of allSeeds) {
+      for (const [text, banned] of guards) {
+        const once = transformText(text, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${text} pass1 (seed ${seed}) -> ${once.text}`).not.toMatch(banned);
+        expect(twice.text, `${text} pass2 (seed ${seed}) -> ${twice.text}`).not.toMatch(banned);
+        expect(twice.text, `${text} idempotent (seed ${seed})`).toBe(once.text);
+        expect(twice.stats.detectedTheme, `${text} theme stable (seed ${seed})`).toBe(
+          once.stats.detectedTheme
+        );
+        expect(twice.stats.detectedStyle, `${text} style stable (seed ${seed})`).toBe(
+          once.stats.detectedStyle
+        );
+        expect(twice.stats.appliedPersona, `${text} persona stable (seed ${seed})`).toBe(
+          once.stats.appliedPersona
+        );
+      }
+      expect(render('오케이 알겠어', seed), `오케이 seed ${seed}`).toMatch(/오케이(?:🆗|🙆‍♀️)/u);
+      expect(render('직장 퇴근길 너무 막힌다', seed), `직장 퇴근길 seed ${seed}`).toMatch(
+        /퇴근(?:🏃✨|🎉)/u
+      );
+      expect(render('회사 퇴근길에 뮤지컬 보러 간다', seed), `회사 퇴근길 seed ${seed}`).toMatch(
+        /퇴근(?:🏃✨|🎉)/u
+      );
+      expect(render('혈관크기 측정 후 퇴근길', seed), `혈관크기 퇴근길 seed ${seed}`).toMatch(
+        /퇴근(?:🏃✨|🎉)/u
+      );
+      expect(render('포도알을 씻어 먹었다', seed), `포도알 fruit seed ${seed}`).toContain('포도알🍇');
+      expect(render('샤인머스캣 포도알이 달콤하다', seed), `샤인머스캣 포도알 seed ${seed}`).toContain(
+        '포도알🍇'
+      );
+      expect(render('단차로 뽑았다', seed), `단차 gacha seed ${seed}`).toMatch(/단차(?:🎲|🎰)/u);
+    }
+  });
+});
+
+describe('negative-prefix, attached-negation, and post-negation antonym collision protection (KO, 85 types)', () => {
+  const allSeeds = [...Array.from({ length: 100 }, (_, i) => i), 42026];
+
+  const assertRemoverRoundTrip = (source: string, output: string, label: string): void => {
+    const cleaned = removeEmojipasta(output, { language: 'ko' });
+    expect(splitGraphemes(cleaned.text).filter(isEmojiGrapheme), `${label} leftover emoji`).toEqual([]);
+    expect(cleaned.text.replace(/[^가-힣0-9]/g, ''), `${label} text loss`).toBe(
+      source.replace(/[^가-힣0-9]/g, '')
+    );
+    const pass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(pass2.text, `${label} remover pass2`).toBe(cleaned.text);
+    expect(pass2.removedCount, `${label} remover pass2 count`).toBe(0);
+  };
+
+  it('blocks all 37 P0 negative-prefix collisions across 101 seeds and keeps explicit failure emojis', () => {
+    const p0Prefixes: readonly [string, RegExp][] = [
+      ['불합격', /🎉|🈴/u],
+      ['서류불합격', /🎉|🈴/u],
+      ['최종불합격', /🎉|🈴/u],
+      ['전원불합격', /🎉|🈴/u],
+      ['불합격자', /🎉|🈴/u],
+      ['불확실', /✅/u],
+      ['불분명', /✅|💯/u],
+      ['불건강', /💪|🍎|🫚/u],
+      ['불이익', /🉐/u],
+      ['불인정', /✅|👏/u],
+      ['불평등', /🟰/u],
+      ['비추천', /👍/u],
+      ['비공개', /📢/u],
+      ['비과금', /💳|💸/u],
+      ['비동의', /💯|👊/u],
+      ['비동의입니다', /💯|👊/u],
+      ['미합격', /🎉|🈴/u],
+      ['미당첨', /🎉|🎰/u],
+      ['이벤트에 미당첨됐어', /미당첨[^\s]*(?:🎉|🎰)/u],
+      ['나 이번에도 미당첨이야', /미당첨[^\s]*(?:🎉|🎰)/u],
+      ['미완료', /☑️|✅/u],
+      ['미확인', /🙆|✅/u],
+      ['미동의', /💯|👊/u],
+      ['미동의입니다', /💯|👊/u],
+      ['미합의', /🤝/u],
+      ['미합의입니다', /🤝/u],
+      ['미졸업', /🎓|👨‍🎓/u],
+      ['미연결', /🛜/u],
+      ['미공개', /📢/u],
+      ['미결제', /💳/u],
+      ['미배송', /🚚|📦/u],
+      ['미발송', /📩/u],
+      ['미배달', /🚚/u],
+      ['미수신', /📥|📲/u],
+      ['미환불', /💸/u],
+      ['미투표', /🗳️|☑️/u],
+      ['무능력', /💪|⚡/u],
+      ['무득점', /💯/u],
+      ['무과금', /💳|💸/u],
+      ['무보장', /💯|🛡️/u],
+      ['무수익', /📈|💰/u],
+      ['무이익', /🉐/u],
+      ['무효과', /✨|📈/u],
+      ['역성장', /📈|💹/u],
+      ['역효과', /✨|📈/u],
+      ['저득점', /💯/u],
+    ];
+    const explicitFailures: readonly [string, RegExp][] = [
+      ['불합격', /불합격(?:😭|💀)/u],
+      ['서류불합격', /서류불합격(?:😭|💀)/u],
+      ['최종불합격', /최종불합격(?:😭|💀)/u],
+      ['전원불합격', /전원불합격(?:😭|💀)/u],
+      ['불합격자', /불합격자(?:😭|💀)/u],
+      ['미합격', /미합격(?:😭|💀)/u],
+      ['미당첨', /미당첨(?:😭|💔)/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [input, banned] of p0Prefixes) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).not.toMatch(banned);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+      }
+      for (const [input, expected] of explicitFailures) {
+        expect(transformText(input, { language: 'ko', seed }).text, `${input} explicit seed ${seed}`).toMatch(expected);
+      }
+    }
+  });
+
+  it('blocks all 12 P0 attached-negation and 15 P0 post-negation collisions across 101 seeds', () => {
+    const attachedPosBanned = /😍|🥰|😋|❤️|👌|🏆|😎|😆|🤩|👍|✨|🙂|🤤|🎉|🎁/;
+    const attachedItems = [
+      '안좋아해',
+      '난 안좋아해',
+      '안예뻐',
+      '전혀 안예뻐 진짜',
+      '안행복해',
+      '안맛있어',
+      '안사랑해',
+      '안괜찮아',
+      '못이겼어',
+      '결국 못이겼어',
+      '안멋있어',
+      '안기쁘네',
+      '안기대돼',
+      '안예쁘다',
+      '안좋은',
+    ];
+    const postNegItems: readonly [string, RegExp][] = [
+      ['우승실패', /🏆/u],
+      ['당첨취소', /🎉|🎰/u],
+      ['합격취소', /🎉|🈴/u],
+      ['결제미완료', /💳|☑️/u],
+      ['결제미확인', /💳|🙆/u],
+      ['배송불가', /🚚|📦/u],
+      ['배송불가능', /🚚|📦/u],
+      ['환불불가', /💸/u],
+      ['결제불가', /💳/u],
+      ['카드가 결제불가야', /결제[^\s]*💳/u],
+      ['거래불가', /🤝/u],
+      ['공개불가', /📢/u],
+      ['결제거절', /💳/u],
+      ['결제취소', /💳/u],
+      ['수익없어', /📈|💰/u],
+      ['효과없어', /✨|📈/u],
+    ];
+    const explicitPostFailures: readonly [string, RegExp][] = [
+      ['우승실패', /우승실패(?:📉|😭)/u],
+      ['당첨취소', /당첨취소(?:❌|😭)/u],
+      ['합격취소', /합격취소(?:❌|😭)/u],
+      ['결제거절', /결제거절(?:🚫|❌)/u],
+      ['결제불가', /결제불가(?:🚫|❌)/u],
+      ['결제취소', /결제취소(?:🚫|❌)/u],
+      ['배송불가', /배송불가(?:🚫|❌)/u],
+      ['배송불가능', /배송불가능(?:🚫|❌)/u],
+      ['환불불가', /환불불가(?:🚫|❌)/u],
+      ['거래불가', /거래불가(?:🚫|❌)/u],
+      ['공개불가', /공개불가(?:🚫|❌)/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const input of attachedItems) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).not.toMatch(attachedPosBanned);
+        if (input.includes('못이겼어')) {
+          expect(once.text, `${input} hourglass seed ${seed} -> ${once.text}`).not.toContain('⏳');
+          expect(once.text, `${input} mot seed ${seed} -> ${once.text}`).toContain('못❌이겼어');
+        }
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+      }
+      for (const [input, banned] of postNegItems) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).not.toMatch(banned);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+      }
+      for (const [input, expected] of explicitPostFailures) {
+        expect(transformText(input, { language: 'ko', seed }).text, `${input} explicit seed ${seed}`).toMatch(expected);
+      }
+    }
+  });
+
+  it('blocks all 21 P1 word-split and wrong-meaning negative compounds across 101 seeds', () => {
+    const p1Items: readonly [string, RegExp][] = [
+      ['인사불성', /🖐️|🫡/u],
+      ['불만족', /🙎‍♂️|🙎‍♀️|😊|😆/u],
+      ['불만족스럽다', /🙎‍♂️|🙎‍♀️|😊|😆/u],
+      ['부정확', /🙂‍↔️/u],
+      ['부적합', /🧿|🪬/u],
+      ['불안전', /😰|🌀|🫦|🦺|🛟/u],
+      ['불신임', /🤨|🤦/u],
+      ['불안정', /😰|🌀|🫦/u],
+      ['부자연', /🤑|💎|💶|🧐|🐞|🐌/u],
+      ['부자연스러워', /🤑|💎|💶|🧐|🐞|🐌/u],
+      ['부적절', /🧿|🪬/u],
+      ['비상식', /🚨/u],
+      ['미사용', /📿/u],
+      ['무기력', /🔫|🔪|⚔️|🏺/u],
+      ['무기한', /🔫|🔪|⚔️|🏺/u],
+      ['무기한으로', /🔫|🔪|⚔️|🏺/u],
+      ['반사회', /🪞/u],
+      ['교환불가', /💸|💱/u],
+      ['비흡연자', /🚬|🚭/u],
+      ['미경험자', /📚/u],
+      ['미계약', /🧛‍♀️|📜/u],
+      ['무보수', /👷‍♂️|👷‍♀️/u],
+      ['무근본', /🌳|👑/u],
+      ['근본없네', /🌳|👑/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [input, banned] of p1Items) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).not.toMatch(banned);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+      }
+      expect(transformText('교환불가', { language: 'ko', seed }).text, `교환불가 seed ${seed}`).toMatch(
+        /교환불가(?:🚫|❌)/u
+      );
+    }
+  });
+
+  it('preserves positive controls, intentional puns, and user custom rules across 101 seeds', () => {
+    const positiveControls: readonly [string, RegExp][] = [
+      ['합격', /합격🎉/u],
+      ['최종합격', /합격🎉/u],
+      ['강력추천', /강력💪추천👍/u],
+      ['준우승', /준우승🥈/u],
+      ['한미합의입니다', /합의🤝/u],
+      ['당첨', /당첨(?:🎉|🎰)/u],
+      ['결제', /결제💳/u],
+      ['배송', /배송🚚/u],
+      ['우승', /우승🏆/u],
+      ['추천', /추천👍/u],
+      ['동의', /동의(?:💯|👊)/u],
+      ['확인', /확인🙆/u],
+      ['완료', /완료☑️/u],
+      ['수익', /수익(?:📈|💰)/u],
+      ['효과', /효과(?:✨|📈)/u],
+      ['불고기', /불고기🥩/u],
+      ['비바람', /비바람(?:🌬️|💨)/u],
+      ['불행', /불행(?:🌧️|🥀)/u],
+      ['불안', /불안(?:😰|🌀)/u],
+      ['불편', /불편(?:😣|🙏)/u],
+      ['무소과금', /무소과금(?:🪙|🧘)/u],
+      ['취소표', /취소표🎟️✨/u],
+      ['불가능', /불🔥가능/u],
+      ['오해', /오5️⃣해🌞/u],
+      ['사용불가', /사4️⃣용🐲불가/u],
+      ['이해불가', /이해🌞🌞불가/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [input, expected] of positiveControls) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).toMatch(expected);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+      }
+      const custom = transformText('불합격', {
+        language: 'ko',
+        seed,
+        customRules: [{ id: 'c1', keyword: '합격', emoji: '🦊' }],
+      });
+      expect(custom.text, `custom rule seed ${seed}`).toContain('합격🦊');
+    }
+  });
+
+  it('fixes Astra 6.3 review edge cases across 101 seeds', () => {
+    const bannedCases: readonly [string, RegExp][] = [
+      ['불건강한 생활', /💪|🍎|🫚/u],
+      ['불건강하다', /💪|🍎|🫚/u],
+      ['불건강해', /💪|🍎|🫚/u],
+      ['미동의자', /🪑|💺|💯|👊/u],
+      ['미동의자는', /🪑|💺|💯|👊/u],
+      ['비동의자', /🪑|💺|💯|👊/u],
+      ['미결제자', /🧎|💳/u],
+      ['미결제자가', /🧎|💳/u],
+      ['강력비추천', /👍/u],
+      ['전면비공개', /📢/u],
+      ['미당첨자', /🎉|🎰|미당첨[^\s]+자/u],
+      ['미합격자', /🎉|🈴|미합격[^\s]+자/u],
+      ['당첨취소표', /❌|😭|당첨취소[^\s]+표/u],
+      ['당첨 안 됐다', /🎉|🎰/u],
+      ['합격 못 했다', /🎉|🈴/u],
+    ];
+    const requiredCases: readonly [string, RegExp][] = [
+      ['강력비추천', /강력💪비추천/u],
+      ['미당첨자', /미당첨자(?:😭|💔)/u],
+      ['미합격자', /미합격자(?:😭|💀)/u],
+      ['당첨됐지만 못 가', /당첨(?:🎉|🎰)됐지만/u],
+      ['한미합의입니다', /합의🤝/u],
+      ['비나이다', /비나이다🙏💦/u],
+      ['무관심', /무관심🤷/u],
+      ['당첨취소', /당첨취소(?:❌|😭)/u],
+    ];
+    for (const seed of allSeeds) {
+      for (const [input, banned] of bannedCases) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).not.toMatch(banned);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+      }
+      for (const [input, expected] of requiredCases) {
+        const once = transformText(input, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${input} seed ${seed} -> ${once.text}`).toMatch(expected);
+        expect(twice.text, `${input} pass2 seed ${seed}`).toBe(once.text);
+        if (input === '당첨됐지만 못 가') {
+          expect(removeEmojipasta(once.text, { language: 'ko' }).text, `exact clean seed ${seed}`).toBe(
+            '당첨됐지만 못 가'
+          );
+        } else {
+          assertRemoverRoundTrip(input, once.text, `${input} seed ${seed}`);
+        }
+      }
+      const hanmiBare = transformText('한미합의', { language: 'ko', seed });
+      expect(transformText(hanmiBare.text, { language: 'ko', seed }).text).toBe(hanmiBare.text);
+      assertRemoverRoundTrip('한미합의', hanmiBare.text, `한미합의 seed ${seed}`);
     }
   });
 });

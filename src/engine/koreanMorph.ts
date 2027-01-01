@@ -283,6 +283,138 @@ export function findInnerMatches(
   }, []);
 }
 
+const KO_PRODUCTIVE_NEG_PREFIX_RE = /^[불비미무]/;
+const KO_NON_NEG_PREFIX_EXCEPTIONS_RE =
+  /^(?:불(?:고기|바다|구경|장난|화살|기둥|가마)|비(?:바람|구름|소리|방울|나이다)|무(?:김치|나물|생채)|미(?:대통령|정부|생물))/;
+const KO_SPECIFIC_NEG_PREFIX_RE =
+  /^(?:역(?:성장|효과|차별|진행|주행|수입|수출|발상)|저(?:득점|성장|수익|효율|성능|품질|임금|금리|화질|용량|예산|비용|평가|소득)|부(?:정확|적합|자연|적절|적격|동의|주의|충분)|반(?:사회|민주|인권|평화|자유|윤리|도덕|정부))/;
+const KO_NEG_SPLIT_COMPOUNDS: readonly string[] = [
+  '인사불성',
+  '불만족',
+  '부정확',
+  '부적합',
+  '부적격',
+  '불안전',
+  '불신임',
+  '불안정',
+  '부자연',
+  '부적절',
+  '비상식',
+  '미사용',
+  '무기력',
+  '무기한',
+  '반사회',
+];
+const KO_ANYWHERE_NEG_COMPOUND_RE = /불합격|미합격|미당첨|비추천|비공개/g;
+const KO_POST_NEG_FULL_RE =
+  /(?:불가능|불가|미(?:완료|확인|결제|배송|발송|배달|수신|환불|동의|승인|등록|제출|입금|처리|반영|적용|충족|달성|통과|인증|납부|정산|계약|사용|합격|당첨)|거절|취소(?!표))/g;
+const KO_POST_NEG_SILPAE_RE = /실패/g;
+
+export interface KoreanNegativeProtection {
+  readonly blockedSpans: readonly TextSpan[];
+  readonly postEopsIndex: number;
+  readonly blocksPrefixInnerAt1: boolean;
+  readonly hasAttachedNegation: boolean;
+}
+
+/**
+ * Computes negative/antonym-protected spans on the original word before suffix stripping,
+ * so inflected forms (`미동의`, `미동의입니다`, `무기한`) receive identical protection.
+ */
+export function getKoreanNegativeProtection(
+  word: string,
+  positiveKeys: ReadonlySet<string>,
+  isKnownKey: (candidate: string) => boolean
+): KoreanNegativeProtection {
+  const blockedSpans: TextSpan[] = [];
+  const withJa = (end: number): number => (word[end] === '자' ? end + 1 : end);
+  let hasAttachedNegation = false;
+
+  // 1. Attached negation (`안`/`못` + positive stem, e.g. `안좋아해`, `못이겼어`, `안기쁘네`, `안좋은`)
+  if (word.length >= 3 && (word.startsWith('안') || word.startsWith('못'))) {
+    const rest = word.slice(1);
+    if ([...positiveKeys].some((key) => rest.startsWith(key))) {
+      hasAttachedNegation = true;
+      blockedSpans.push({ start: 0, end: word.length });
+    }
+  }
+
+  // 2. Lexicalized word-split negative compounds (`인사불성`, `불만족`, `무기한`, `부자연`, ...)
+  const splitCompound = KO_NEG_SPLIT_COMPOUNDS.find((compound) => word.startsWith(compound));
+  if (splitCompound !== undefined) {
+    blockedSpans.push({ start: 0, end: withJa(splitCompound.length) });
+  }
+
+  // 3. Specific negative-prefix compounds (`역성장`, `역효과`, `저득점`, `부정확`, `반사회`, ...)
+  const specificMatch = word.match(KO_SPECIFIC_NEG_PREFIX_RE);
+  if (specificMatch) {
+    blockedSpans.push({ start: 0, end: withJa(specificMatch[0].length) });
+  }
+
+  // 4. Compound-embeddable failure/negative prefixes anywhere (`서류불합격`, `불합격자`, `강력비추천`, `전면비공개`, ...)
+  for (const match of word.matchAll(KO_ANYWHERE_NEG_COMPOUND_RE)) {
+    blockedSpans.push({ start: match.index, end: withJa(match.index + match[0].length) });
+  }
+
+  // 5. Post-negation compounds (`결제미완료`, `배송불가`, `교환불가`, `결제거절`, `당첨취소`, ...)
+  // Require index >= 2 so `취소표`, `불가능`, `거절한다` at index 0 are never blocked.
+  for (const match of word.matchAll(KO_POST_NEG_FULL_RE)) {
+    if (match.index >= 2) {
+      blockedSpans.push({ start: 0, end: match.index + match[0].length });
+    }
+  }
+  for (const match of word.matchAll(KO_POST_NEG_SILPAE_RE)) {
+    if (match.index >= 2) {
+      blockedSpans.push({ start: 0, end: match.index });
+    }
+  }
+
+  // 6. Post-negation `없` (`수익없어`, `효과없어`, `근본없네`): only blocks hits ending <= index of `없`,
+  // so curated keys that include `없` (`어이없`, `끊임없`, `맛없`) stay completely intact.
+  const eopsIdx = word.indexOf('없');
+  const postEopsIndex = eopsIdx >= 2 ? eopsIdx : -1;
+
+  // 7. Productive word-initial negative prefixes (`불`, `비`, `미`, `무`) block the full matched
+  // inner negative compound span plus any trailing `자` (`불건강한`, `미동의자`, `미결제자가`, ...)
+  // while keeping start === 0 words (`불행`, `불편`, `무대`, `무조건`, `무소과금`) and literal exceptions (`불고기`, `비바람`, `비나이다`, `미생물`).
+  const blocksPrefixInnerAt1 =
+    word.length >= 3 &&
+    KO_PRODUCTIVE_NEG_PREFIX_RE.test(word) &&
+    !KO_NON_NEG_PREFIX_EXCEPTIONS_RE.test(word);
+  if (blocksPrefixInnerAt1) {
+    for (let len = Math.min(5, word.length - 1); len >= 2; len -= 1) {
+      if (isKnownKey(word.slice(1, 1 + len))) {
+        blockedSpans.push({ start: 0, end: withJa(1 + len) });
+        break;
+      }
+    }
+  }
+
+  return { blockedSpans, postEopsIndex, blocksPrefixInnerAt1, hasAttachedNegation };
+}
+
+/**
+ * Returns true when a dictionary candidate span collides with a Korean negative-span guard.
+ */
+export function isBlockedByKoreanNegation(
+  protection: KoreanNegativeProtection,
+  start: number,
+  end: number,
+  key: string | undefined,
+  allowedKeys: ReadonlySet<string>
+): boolean {
+  if (key !== undefined && allowedKeys.has(key)) {
+    return false;
+  }
+  if (protection.blocksPrefixInnerAt1 && start === 1) {
+    return true;
+  }
+  if (protection.postEopsIndex >= 2 && end <= protection.postEopsIndex) {
+    return true;
+  }
+  return protection.blockedSpans.some((span) => start < span.end && end > span.start);
+}
+
 /**
  * Splits input text into ordered tokens while preserving whitespace, newlines, and punctuation verbatim.
  */

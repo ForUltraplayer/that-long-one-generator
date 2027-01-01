@@ -5,8 +5,53 @@ import { parseSemanticBlocks } from './memePack';
 
 // Words that only carry these meanings while the text is about a game.
 export const GAME_LEXICON: Readonly<Record<string, readonly string[]>> = parseSemanticBlocks([
-  '사기:👑|🐐 조정:🔧|⚖️ 상향:⬆️|📈 하향:⬇️|📉 버프:⬆️|💪 너프:⬇️|📉 증가:📈|⬆️ 감소:📉|⬇️ 상승:📈|⬆️ 하락:📉|⬇️ 계수:🧮|📐 확률:🎲 치명타:💥 데미지:💥 피해량:💥|🩸 피해:💥|🩸 마나:🔷 스탯:📋 사거리:🏹|🎯 이동:💨 이속:💨 공속:⚡ 범위:🎯 수정:🛠️|🔧 개선:✨|✅ 변경:🔄 보상:🎁 삭제:🗑️ 추가:🆕 미드:⚔️|🧙 정글:🌿|⚔️ 탑:🛡️|⚔️ 메타:🔄|👑 룬:🔮|⚡ 딜:⚔️|💥 강타:⚡|👊 넥서스:💎|🏰 방관:🗡️|💥',
+  '사기:👑|🐐 조정:🔧|⚖️ 상향:⬆️|📈 하향:⬇️|📉 버프:⬆️|💪 너프:⬇️|📉 증가:📈|⬆️ 감소:📉|⬇️ 상승:📈|⬆️ 하락:📉|⬇️ 계수:🧮|📐 확률:🎲 치명타:💥 데미지:💥 피해량:💥|🩸 피해:💥|🩸 마나:🔷 스탯:📋 사거리:🏹|🎯 이동:💨 이속:💨 공속:⚡ 범위:🎯 수정:🛠️|🔧 개선:✨|✅ 변경:🔄 보상:🎁 삭제:🗑️ 추가:🆕 미드:⚔️|🧙 정글:🌿|⚔️ 탑:🛡️|⚔️ 메타:🔄|👑 룬:🔮|⚡ 딜:⚔️|💥 강타:⚡|👊 넥서스:💎|🏰 방관:🗡️|💥 단차:🎲|🎰',
 ]);
+
+// Words that carry theater/musical fandom meanings only in a theater/ticketing context.
+export const THEATER_LEXICON: Readonly<Record<string, readonly string[]>> = parseSemanticBlocks([
+  '자막:🎭💐 오케:🎻🎶 페어:🎭🤝 양도:🎟️🤝 본진:👑💖 퇴근길:🎭👋 단차:📐👀',
+]);
+
+export const FAN_LEXICON: Readonly<Record<string, readonly string[]>> = parseSemanticBlocks([
+  '본진:👑💖',
+]);
+
+const CHILDCARE_CONTEXT_RE =
+  /어린이집|유치원|돌봄|보육|방과후|초등|등원|하원|병설|원아|유아/;
+
+const FRUIT_GRAPE_STRICT_RE =
+  /씻|껍질|달콤|샤인머스캣|과일|송이|청포도|거봉|새콤|(?<![가-힣])씨(?=[가을를도만는은\s.,!?]|$)/;
+
+const TICKETING_STRONG_RE =
+  /티켓팅|피켓팅|취켓팅|이선좌|이결좌|취소표|(?<![가-힣])중블|예매|좌석/;
+
+export function isChildcareContext(text: string): boolean {
+  return CHILDCARE_CONTEXT_RE.test(text);
+}
+
+export function isFruitGrapeContext(text: string): boolean {
+  return (
+    FRUIT_GRAPE_STRICT_RE.test(text) ||
+    (/(?:먹|맛있)/.test(text) && !TICKETING_STRONG_RE.test(text))
+  );
+}
+
+export const THEATER_CONTEXT_RE =
+  /연뮤|뮤지컬|연극|대학로|대극장|소극장|커튼콜|오페라글라스|회전문|회전러|이선좌|이결좌|피켓팅|티켓팅|취켓팅|취소표|시방석|시야방해|지연입장|앙상블|오케스트라|오케피트|프레스콜|프리뷰|캐스팅|페어막|관극|공연장|객석|공연(?!히|한|하|스)|(?<![가-힣])(?:자첫|자둘|자셋|자첫자막|관크|중블|총막|막공|캐슷)|(?<![가-힣])첫공(?=(?:$|[^가-힣]|(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|에는|에서는|에도|에게|한테|께|까지|부터|조차|마저|처럼|보다|이나|이라도|뿐|만큼|이야|이여|이다|입니다|이고|인데|들)(?:$|[^가-힣])))|(?<![가-힣])(?:(?:주연|조연|단역|아역|남|여|명|인기)?배우)(?!(?:자|러|고|는|려|기|게|지|면|며|다|니|네|던|시|셔|신|실|십|겠))/;
+
+export function hasTheaterContextCue(text: string): boolean {
+  if (THEATER_CONTEXT_RE.test(text)) {
+    return true;
+  }
+  if (/(?<![가-힣])종일반/.test(text) && !isChildcareContext(text)) {
+    return true;
+  }
+  if (text.includes('포도알') && !isFruitGrapeContext(text)) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Genres are detected from two or more distinct weighted cues, never from a single word.
@@ -128,6 +173,7 @@ export const UNRELATED_TAILS: Readonly<Record<string, RegExp>> = {
   사기: /^(?:업|그릇|꾼|당|치)/,
   드립: /^니/,
   메모: /^리/,
+  배우: /^(?:자|러|고|는|려|기|게|지|면|며|다|니|네|던|시|셔|신|실|십|겠)/,
 };
 
 export interface InterjectionRule {

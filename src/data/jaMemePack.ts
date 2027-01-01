@@ -454,12 +454,17 @@ export const JA_COMPOUND_TAIL_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 export const JA_POSITIVE_KEYS: ReadonlySet<string> = new Set([
-  '信じる', '助ける', '笑う', '遊ぶ', '卒業', '合格', '感謝', '希望', '幸せ', '優しい',
+  '信じる', '助ける', '笑う', '遊ぶ', '卒業', '感謝', '希望', '幸せ', '優しい',
   '甘い', '楽しい', '楽しみ', '嬉しい', '好き', '大好き', '愛する', '動く', '働く',
   '勝つ', '成功', '最高', '笑顔', '分かる', '認める', '届く', '許す',
   '美味しい', 'おいしい', '美味い', 'うまい', '可愛い', 'かわいい', 'カワイイ',
   'かっこいい', 'カッコいい', '美しい', '安心', '安全', '完璧', '正しい',
-  '尊い', '感動', 'お祝い', '勝利', '優勝', '大勝利', '助かる', '面白い', 'すごい',
+  '尊い', '感動', 'お祝い', '大勝利', '助かる', '面白い', 'すごい',
+]);
+
+/** Positive keys checked only against their own negative conjugation or an immediate post-negation phrase, never across a clause boundary. */
+export const JA_SCOPED_POSITIVE_KEYS: ReadonlySet<string> = new Set([
+  '当選', '内定', '承認', '完了', '確認', '合格', '勝利', '優勝', '楽しむ', 'うれしい',
 ]);
 
 /** Keys that already laugh; the typed `www` right after them gets the only reaction. */
