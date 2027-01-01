@@ -118,8 +118,10 @@ const MIN_TWO_SYL_STEM_SUFFIXES: ReadonlySet<string> = new Set([
   '지', '고', '서', '한', '된', '게', '죠', '야', '워',
 ]);
 
+// The hyphen in the last group must stay escaped: `–-가` would be a range that silently drops jamo and arrows.
+// Keycap emojis come first, and words stop before one, so its digit never reads as a number.
 const TOKEN_RE =
-  /(\s+)|([?!.,;:~'"“”‘’()[\]{}…·—–-]+)|(\d+(?:,\d{3})*(?:[가-힣A-Za-z0-9%]+)?|[가-힣A-Za-z0-9]+)|([^\s?!.,;:~'"“”‘’()[\]{}…·—–-가-힣A-Za-z0-9]+)/g;
+  /(\s+)|([?!.,;:~'"“”‘’()[\]{}…·—–-]+)|((?:\d+(?:,\d{3})*(?:\.\d+)?(?:[가-힣A-Za-z0-9%]+)?|[가-힣A-Za-z0-9]+)(?!\uFE0F?\u20E3))|((?:[0-9#*]\uFE0F?\u20E3)+|[^\s?!.,;:~'"“”‘’()[\]{}…·—–\-가-힣A-Za-z0-9]+)/g;
 
 const EMOJI_GRAPHEME_RE = /\p{Extended_Pictographic}|\u20E3|\p{RI}/u;
 
@@ -270,6 +272,13 @@ export function tokenize(input: string): TextToken[] {
     }
   }
   return tokens;
+}
+
+/**
+ * Syllable weight of a token: Hangul syllables for words (at least 1), 0 for everything else.
+ */
+export function tokenSyllables(token: TextToken): number {
+  return token.type === 'word' ? (token.value.match(/[가-힣]/g) ?? []).length || 1 : 0;
 }
 
 /**

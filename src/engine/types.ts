@@ -57,8 +57,24 @@ export interface EndingReactionRule {
   emojis: readonly string[];
 }
 
+/**
+ * Internally detected text genres. They never appear as UI styles.
+ */
+export type RhetoricId = 'spec' | 'patch' | 'manifesto' | 'apology' | 'news';
+
+export interface RhetoricProfile {
+  id: RhetoricId;
+  theme: ThemeProfile;
+  cues: readonly (readonly [RegExp, number])[];
+  threshold: number;
+  /** When set, the genre also needs this cue; the weighted cues alone are everyday words. */
+  anchor?: RegExp;
+  lexicon: Readonly<Record<string, readonly string[]>>;
+}
+
 export interface InputAnalysis {
   theme: ThemeProfile;
+  rhetoric: RhetoricId | null;
   style: StyleId;
   persona: string;
 }

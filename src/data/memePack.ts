@@ -4,7 +4,7 @@
  */
 import type { EndingReactionRule, ThemeProfile } from '../engine/types';
 
-function parseSemanticBlocks(blocks: readonly string[]): Record<string, readonly string[]> {
+export function parseSemanticBlocks(blocks: readonly string[]): Record<string, readonly string[]> {
   const result: Record<string, readonly string[]> = {};
   for (const block of blocks) {
     for (const entry of block.trim().split(/\s+/)) {
@@ -54,7 +54,12 @@ function parseMultiEmojiMap(block: string): Record<string, readonly string[]> {
   return result;
 }
 
-// 13 category blocks (semantic entries)
+// Community slang, game meta, office, and declaration entries.
+// Keys here are often substrings of ordinary words (`구라` in `야구라면`), so they match at word start only.
+const COMMUNITY_BLOCK =
+  '체급:🥊|🏋️ 수저:🥄 금수저:🥄👑 흙수저:🥄😭 개사기:🤯|👑 사기캐:👑|🐐 사기당:🧢|🤡 사기치:🧢|🤨 밸런스:⚖️ 너프:📉|😭 버프:📈|💪 상향:📈|⬆️ 하향:📉|⬇️ 패치:🩹|🛠️ 핫픽스:🩹|🛠️ 체력:❤️|🩸 공격력:⚔️ 방어력:🛡️ 쿨타임:🧊|⏱️ 원탑:🐐|👑 갓겜:🐐|🔥 고트:🐐|👑 GOAT:🐐|👑 오늘부로:📅|📜 철회:✋|🙅 지지철회:✋|💔 간주하:⚖️ 간주한:⚖️ 선언:📜|📣 결별:💔|✂️ 평생:♾️|🕯️ 절대:‼️|💯 무조건:💯|‼️ 일체:💯|‼️ 점검:🔧|🛠️ 불편:😣|🙏 환장:🤯|🫠 미치겠:🤯|🫠|💀 어이없:🗿|🫥|🙂 실화냐:🤨|😱 실화임:🤨|😱 웃겨:💀|😭|🤣 빵터:💀|😭|🤣 개웃:💀|🤣 정색:🗿|🙂 말잇못:🫥|🗿 노답:🗿|🫠 벅차:🥹|😭 감격:🥹|😭 구라:🧢|🤨 주작:🧢|🤨 수상쩍:🤨|🧢 오열:😭';
+
+// 14 category blocks (semantic entries)
 const SEMANTIC_BLOCKS: readonly string[] = [
   // 악역·흑화·비극 (65)
   '살인:🔪|🔪🩸 살해:🔪|☠️ 죄인:🦹|⛓️ 죄:⛓️|⚖️ 악마:😈|👿 악당:🦹|😈 악몽:😱|🌑 절망:🕳️|😱 희망:🌅|🕯️ 파멸:💥|☠️ 파괴:💥|🔨 멸망:☄️|💥 종말:☄️|⏳ 운명:🎲|🔮 숙명:⛓️|🔮 저주:🧿|💀 증오:😡|💢 분노:😡|💢 고통:🩸|😖 괴로:😖|🩸 비명:😱|🗣️ 피:🩸 심연:🕳️|🌑 그림자:👤|🌑 가면:🎭 연극:🎭 비극:🎭|😭 희극:🎭|🤡 광대:🤡 희생:🕯️|🩸 구원:😇|🙏 용서:🙏|🕊️ 진심:❤️‍🔥|🫀 본성:😈|🎭 정체:🎭|🕵️ 함정:🪤|🕳️ 음모:🕸️|🤫 계획:📋|🗺️ 완벽:💯|👌 패배:🏳️|💀 승리:🏆|✌️ 최후:☠️|🔚 마지막:🔚|🥀 영원:♾️ 목숨:🩸|🫀 생명:🧬|🌱 존재:👤|🧬 정의:⚖️ 진실:⚖️|🔍 구렁텅이:⚫ 총구:🔫 총:🔫 칼:🔪|🗡️ 검:⚔️ 시체:💀|⚰️ 무덤:🪦 장례:⚰️ 유령:👻 귀신:👻 괴물:👹|👾 처벌:⚖️|⛓️ 감옥:⛓️|🚔 경찰:👮|🚨 증거:🔍|🧾 범죄:🚔|🦹',
@@ -82,7 +87,13 @@ const SEMANTIC_BLOCKS: readonly string[] = [
   '대선:🗳️|🏛️ 선거:🗳️|📋 투표:🗳️|☑️ 캠페인:📣|🚩 지지:🙌|👏 하원의원:🏛️|👔 상원의원:🏛️|👔 국회의원:🏛️|👔 의원:👔|🏛️ 의회:🏛️ 국회:🏛️ 대통령:🏛️|🎖️ 유권자:🗳️|🙋 커뮤니티:🏘️|🤝 공동체:🏘️|🤝 이웃:🏘️|👋 시민:🧑|🏙️ 국민:👥|🏛️ 국가:🌐|🏛️ 정부:🏛️|📋 정책:📋|⚖️ 공약:📜|🤝 후보:🙋|🎤 대표:🎖️|🗣️ 지도자:🧭|🎖️ 지도력:🧭|💪 리더:🧭|👑 리더십:🧭|💪 공공:🏛️|🏙️ 서비스:🛎️|🤝 헌신:🫡|🙌 보호:🛡️ 지키:🛡️ 지켜:🛡️ 권리:⚖️|📜 법률:⚖️|📜 전국:🗺️|🌐 종교:🛐|🙏 선택:✅|⚖️ 가치:💎|⚖️ 변화:🔄|✨ 결과:📊|🎯 목소리:🗣️|📢 시선:👀',
   // 일반 동작·일상·열기 (35)
   '일하:💼|🛠️ 일해:💼|🛠️ 힘쓰:💪 힘써:💪 맞서:✊|🛡️ 맞선:✊|🛡️ 싸울:👊|⚔️ 싸웠:👊|⚔️ 싸워:👊|⚔️ 끊임없:♾️ 높였:📈|📢 높이:📈 훌륭:👏|🌟 김치찌개:🍲 돈까스:🍛|🥩 맛있:😋|🤤 맛없:😖|🙅 졸려:😴|🥱 졸리:😴|🥱 누웠:🛏️|😴 큰일:😱|🚨 마셨:🥤|💧 팀원:👥|🤝 고장:🔧|💥 떨리:🥶|💓 어이:🤦|😵 연속:🔁|📈 져서:🏳️|😞 이겼:🏆|🎉 열정:🔥|💪 화재:🔥|🚒 매운:🌶️|🔥 매워:🌶️|🔥 화끈:🔥',
+  // 커뮤니티 속뜻·게임 메타·직장·선언
+  COMMUNITY_BLOCK,
 ];
+
+export const WORD_INITIAL_KEYS: ReadonlySet<string> = new Set(
+  Object.keys(parseSemanticBlocks([COMMUNITY_BLOCK]))
+);
 
 export const PACK_SEMANTIC_DICT: Readonly<Record<string, readonly string[]>> =
   parseSemanticBlocks(SEMANTIC_BLOCKS);
@@ -206,7 +217,7 @@ export const THEME_PROFILES: readonly ThemeProfile[] = [
   {
     id: 'gamer',
     emoji: '🎮',
-    keywords: ['게임', '가챠', '보스', '레이드', '레벨', '서버', '랭크', '스킬', '트롤', '캐리', '던전', '힐러', '현질'],
+    keywords: ['게임', '가챠', '보스', '레이드', '레벨', '서버', '랭크', '스킬', '트롤', '캐리', '던전', '힐러', '현질', '너프', '버프', '밸런스', '체급', '쿨타임'],
     beats: ['⚔️', '💥', '😤'],
   },
   {

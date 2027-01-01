@@ -1,0 +1,175 @@
+// @file src/data/rhetoricPack.ts
+// @brief Internal genre profiles (spec, patch, manifesto, apology, news), interjection cues, absolutes, and contrast slots.
+import type { RhetoricId, RhetoricProfile } from '../engine/types';
+import { parseSemanticBlocks } from './memePack';
+
+// Words that only carry these meanings while the text is about a game.
+export const GAME_LEXICON: Readonly<Record<string, readonly string[]>> = parseSemanticBlocks([
+  '사기:👑|🐐 조정:🔧|⚖️ 상향:⬆️|📈 하향:⬇️|📉 버프:⬆️|💪 너프:⬇️|📉 증가:📈|⬆️ 감소:📉|⬇️ 상승:📈|⬆️ 하락:📉|⬇️ 계수:🧮|📐 확률:🎲 치명타:💥 데미지:💥 피해량:💥|🩸 피해:💥|🩸 마나:🔷 스탯:📋 사거리:🏹|🎯 이동:💨 이속:💨 공속:⚡ 범위:🎯 수정:🛠️|✅ 개선:✨|✅ 변경:🔄 보상:🎁 삭제:🗑️ 추가:🆕',
+]);
+
+/**
+ * Genres are detected from two or more distinct weighted cues, never from a single word.
+ * `spec` is scored structurally (stat nouns plus number slots), so it has no cue table.
+ */
+export const RHETORIC_PROFILES: Readonly<Record<RhetoricId, RhetoricProfile>> = {
+  patch: {
+    id: 'patch',
+    theme: { id: 'patch', emoji: '🛠️', keywords: [], beats: ['🔧', '✅', '❗'] },
+    cues: [
+      [/패치\s?노트/, 2],
+      [/핫픽스/, 2],
+      [/(?:버그|오류)(?:를|가)?\s?수정/, 2],
+      [/상향/, 1.5],
+      [/하향/, 1.5],
+      [/패치(?!\s?노트)/, 1],
+      [/조정/, 1],
+      [/업데이트/, 1],
+      [/밸런스/, 0.5],
+      [/너프|버프/, 0.5],
+      [/변경|개선/, 0.5],
+    ],
+    threshold: 3,
+    lexicon: GAME_LEXICON,
+  },
+  spec: {
+    id: 'spec',
+    theme: { id: 'spec', emoji: '🎮', keywords: [], beats: ['📊', '💥', '❗'] },
+    cues: [],
+    threshold: 1,
+    lexicon: GAME_LEXICON,
+  },
+  manifesto: {
+    id: 'manifesto',
+    theme: { id: 'manifesto', emoji: '🖤', keywords: [], beats: ['⚖️', '🥀', '‼️'] },
+    cues: [
+      [/오늘부로/, 2],
+      [/철회/, 2],
+      [/간주(?:한다|하겠|합니다|될|된다)/, 1.5],
+      [/결별/, 1.5],
+      [/선언/, 1],
+      [/일체(?![형감화])/, 1],
+      [/영원히|평생(?!교육)/, 0.5],
+    ],
+    threshold: 3,
+    lexicon: parseSemanticBlocks([
+      '오늘부로:📜|⚖️ 지지:✊|🏴 지지철회:✋|💔 지지자:✊ 철회:✋|⚖️ 간주:⚖️ 선언:📜|📣 일체:⚖️|‼️ 전부:‼️|⚖️ 사랑:❤️‍🔥|💔 빛:✨|🕯️ 어둠:🌑|🖤 관계:🔗|✂️ 공격:⚔️|🛡️',
+    ]),
+  },
+  apology: {
+    id: 'apology',
+    theme: { id: 'apology', emoji: '🧑‍💼', keywords: [], beats: ['🙏', '💧', '🙇'] },
+    cues: [
+      [/죄송/, 2],
+      [/사과(?:드|의 말|를 드)/, 2],
+      [/불편을 (?:드|끼)/, 2],
+      [/재발\s?방지/, 2],
+      [/심려/, 1.5],
+      [/양해/, 1],
+      [/점검/, 1],
+      [/보상/, 1],
+      [/고객|이용자/, 0.5],
+    ],
+    threshold: 3.5,
+    lexicon: parseSemanticBlocks([
+      '죄송:🙇|💦 사과:🙇|🙏 불편:😣|💦 재발:🔁|⚠️ 방지:🛡️ 심려:😟|💧 양해:🙏 보상:🎁|💳 점검:🔧|🛠️ 조치:🛠️|✅ 오류:⚠️|🐛 장애:⚠️|🔌 복구:🔧|✅ 안내:📢',
+    ]),
+  },
+  news: {
+    id: 'news',
+    theme: { id: 'news', emoji: '🎙️', keywords: [], beats: ['‼️', '⚡', '📰'] },
+    cues: [
+      [/속보/, 2],
+      [/단독(?!주택|으로|세대|범)/, 1.5],
+      [/충격/, 1],
+      [/긴급/, 1],
+      [/전해졌|알려졌|밝혔|밝혀졌|포착/, 1],
+      [/관계자|취재|기자/, 0.5],
+      [/결국/, 0.5],
+    ],
+    threshold: 2.5,
+    anchor: /속보|단독(?!주택|으로|세대|범)|전해졌|알려졌|밝혔|밝혀졌|포착/,
+    lexicon: parseSemanticBlocks([
+      '단독:🚨|🎯 속보:🚨|📢 충격:🤯|⚡😱 결국:💥|😱 발표:📢|🎤 공식:📢 입장:🎤|📄 관계자:🕴️|🗣️ 포착:📸 현장:📍|📸',
+    ]),
+  },
+};
+
+export const SPEC_STAT_RE =
+  /체력|방어력|공격력|쿨타임|계수|확률|치명타|데미지|피해량|마나|스탯|사거리|이동\s?속도|공격\s?속도|이속|공속|지속\s?시간/g;
+
+// One match per written number: sign, thousands groups, and decimals belong to it.
+export const SPEC_NUMBER_RE = /(?:(?<!\d)[+\-−])?\d+(?:,\d{3}(?!\d))*(?:\.\d+)*/g;
+
+/** Change arrows, shared by spec counting and change direction. */
+export const ARROW_SOURCE = '(?:[→⇒>]|➡\\uFE0F?)';
+
+// A number is a spec figure only next to a stat, an arrow, a sign, or a unit. `3일` and `2교시` are prose.
+export const SPEC_FIGURE_RE = new RegExp(
+  `(?:(${SPEC_STAT_RE.source})[은는이가을를도만]?\\s*:?\\s*|(${ARROW_SOURCE})\\s*)?(${SPEC_NUMBER_RE.source})(\\s?(?:초(?!등)|배|%))?`,
+  'g'
+);
+
+export const ABSOLUTE_KEYS: ReadonlySet<string> = new Set([
+  '평생', '영원', '절대', '무조건', '전부', '일체',
+]);
+
+// Letters that turn a dictionary key into an unrelated word (`전부터`, `일체형`, `평생교육원`).
+export const UNRELATED_TAILS: Readonly<Record<string, RegExp>> = {
+  평생: /^교육/,
+  전부: /^터/,
+  일체: /^[형감화]/,
+  레알: /^마드/,
+  재발: /^[견행]/,
+  사기: /^(?:업|그릇|꾼|당|치)/,
+};
+
+export interface InterjectionRule {
+  pattern: RegExp;
+  emojis: readonly string[];
+}
+
+export const INTERJECTION_RULES: readonly InterjectionRule[] = [
+  { pattern: /[ㅋㅎ]{2,}/, emojis: ['🤣', '💀', '😂', '😭'] },
+  { pattern: /[ㅠㅜ]+/, emojis: ['😭', '🥹', '💧'] },
+  { pattern: /^(?:[아으끄꺄]+악+|꺅+|악{2,})$/, emojis: ['😱', '🤯', '🫨'] },
+  { pattern: /;{2,}/, emojis: ['💦', '😅'] },
+];
+
+// Outside apologies, irony needs a workplace cue and a complaint cue together.
+// Short cues count at word start only: `대회의`, `내부장치`, and `이상사태` are not about work.
+export const WORKPLACE_CUE_RE =
+  /직장|사무실|팀장|업무|보고서|야근|출근|퇴근|월급|(?<!사)회사|(?<![가-힣])(?:상사(?!병)|부장|연차|회의(?![적감론]|주의))/;
+export const COMPLAINT_CUE_RE =
+  /(?<!(?<![가-힣])안\s?)(?:짜증|열받|빡치|(?<!전)화나|화난다|미치겠|억울|답답|개같|환장|어이없|지긋지긋)(?!\S*(?:지(?:는|도|를)?|진|질)\s?않|[이은도]?\s안\s|\s?없이)/;
+
+const NOUN_TAIL =
+  '(?:은|는|이|가|을|를|의|도|만|와|과|랑|이랑|에|에서|에는|에서는|에도|까지|부터|조차|마저|처럼|보다|로|으로|라는|라고|이라|이라고|뿐|만큼|때문에|이다|입니다|이고|인데)?';
+const HADA_TAIL =
+  '(?:하(?:다|고|고요|며|면|면서|지|지만|게|는|는데|던|네|네요|기|니|니까|죠|자|거나|려고|려면|여|였다|겠다|겠습니다|신|셨던)|해|해서|해요|해도|해야|했다|했고|했어|했어요|했는데|했지만|했던|했습니다|한|한데|한다|할|함|합니다|합니다만)';
+
+const contrastForms = (nouns: string, hada: string): RegExp =>
+  new RegExp(`^(?:(?:${nouns})${NOUN_TAIL}|(?:${hada})${HADA_TAIL})$`);
+
+/**
+ * Irony slots. `keys` are dictionary hits; `forms` must match the whole written word, so a name or
+ * compound that merely starts with a key (`회의테크`, `회의123과`) never qualifies.
+ */
+export const CONTRAST_SLOTS = {
+  apology: {
+    keys: new Set(['죄송', '사과', '불편', '재발', '심려', '양해', '점검']),
+    forms: contrastForms('사과|불편|재발|심려|양해|점검', '죄송|사과|불편|재발|점검'),
+    emojis: ['✨', '🌸', '🥺'],
+  },
+  workplace: {
+    keys: new Set(['회의', '보고서', '야근', '마감', '출근', '업무', '월요일', '짜증', '답답', '억울']),
+    forms: contrastForms(
+      '회의|보고서|야근|마감|출근|업무|월요일|짜증',
+      '회의|야근|마감|출근|답답|억울'
+    ),
+    emojis: ['⚖️', '👑', '🔥'],
+  },
+} as const satisfies Record<
+  string,
+  { keys: ReadonlySet<string>; forms: RegExp; emojis: readonly string[] }
+>;
