@@ -628,3 +628,341 @@ describe('review regressions', () => {
     }
   });
 });
+
+describe('swarm QA P0/P1/P2 regressions (KO)', () => {
+  it('stays strictly idempotent on pass 2 across all KO genres while keeping plain text with 1-2 user emojis alive', () => {
+    const samples = [
+      SPEC,
+      BALANCE_RANT,
+      PATCH_NOTES,
+      MANIFESTO,
+      PROMO,
+      NEWS,
+      STAN,
+      WORKPLACE,
+      APOLOGY,
+      RHYTHM,
+      '오늘 점심 진짜 맛있었다! 칼퇴하고 집에서 쉬자.',
+      '[긴급 안내 및 사과문] 결제 장애로 이중 결제 및 주문 누락이 확인되어 사과드립니다. 중복 청구된 5000원 ~ 189000원은 3일 이내 환불됩니다. 피해 고객님께 죄송합니다.',
+      '지금 놓치면 후회하십니다!! 오늘 단 하루 초특가 89000원 한정 판매! 080-555-0192 로 지금 주문하세요!',
+    ];
+    for (const text of samples) {
+      for (const seed of [1, 7, 42026]) {
+        const once = transformText(text, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(twice.stats.emojiCount - once.stats.emojiCount, text).toBe(0);
+        expect(twice.text, text).toBe(once.text);
+      }
+    }
+    const userMixedCases: readonly [string, readonly string[]][] = [
+      ['드디어 합격했습니다😭 오늘 친구랑 맛있는 고기 먹으러 회사 근처 식당 갑니다!', ['합격했습니다😭']],
+      ['드디어 합격했습니다😭 오늘 친구랑 맛있는 고기🥩 먹으러 회사 근처 식당 갑니다!', ['합격했습니다😭', '고기🥩']],
+    ];
+    for (const [text, kept] of userMixedCases) {
+      const out = transformText(text, { language: 'ko', seed: 42026 });
+      for (const piece of kept) {
+        expect(out.text).toContain(piece);
+      }
+      expect(out.stats.emojiCount).toBeGreaterThan(kept.length);
+      const twice = transformText(out.text, { language: 'ko', seed: 42026 });
+      expect(twice.text).toBe(out.text);
+    }
+  });
+
+  it('protects Korean phone numbers and dotted version tokens and vetoes complaint reviews from promo', () => {
+    const promo =
+      '오늘 단 하루 한정 초특가 89000원 세일! 문의는 080-555-0192, 010-1234-5678, 1588-1234, 02-123-4567 로 연락하세요!';
+    const promoOut = render(promo, 42026);
+    expect(analyzeInput(promo).style).toBe('promo');
+    for (const phone of ['080-555-0192', '010-1234-5678', '1588-1234', '02-123-4567']) {
+      expect(promoOut).toContain(phone);
+      const phoneTokens = tokenize(phone).filter((t) => t.type === 'word');
+      expect(phoneTokens.every((t) => t.isForeignNumber)).toBe(true);
+    }
+
+    const verTokens = tokenize('v2.4.1로 업데이트');
+    expect(verTokens[0]).toEqual({ type: 'word', value: 'v2.4.1로', isForeignNumber: true });
+
+    const deliveryRant =
+      '배달팁 4500원 냈는데 국물은 미지근하고 주문한 소고기 3000원어치도 누락되고 최악 불만이다. 다시는 안 시켜. 리뷰 이벤트도 눅눅해서 별 1개 주고 싶다.';
+    expect(analyzeInput(deliveryRant).style).not.toBe('promo');
+    expect(render(deliveryRant, 42026)).not.toMatch(/[０-９]/u);
+
+    const fakeAlert =
+      '[속보] 오늘부로 내 통장 잔고 실종됨;; 12,000원 커피랑 5000원 배달비로 텅장 확정 ㅠㅠ 절약 실패!';
+    expect(analyzeInput(fakeAlert).style).not.toBe('promo');
+    expect(render(fakeAlert, 42026)).not.toContain('🚨 [🚨');
+  });
+
+  it('eliminates substring puns, homograph collisions, and bad boundaries', () => {
+    const traps: readonly [string, string][] = [
+      ['게이트웨이 설정 완료', '게이🌈'],
+      ['게이밍 PC 성능 측정', '🌈'],
+      ['깊이 사과드립니다', '드립🎤'],
+      ['깊이 사과드립니다', '드립🥁'],
+      ['말씀을 드립니다', '드립🎤'],
+      ['말씀을 드립니다', '드립🥁'],
+      ['공식 사과문 게시', '사4️⃣과🍎'],
+      ['전직 연구원 조사', '구9️⃣원'],
+      ['3페이즈 광폭화', '페이💳'],
+      ['저지불가 돌진기', '지불💳'],
+      ['데이터 내보내기', '내기💰'],
+      ['돈가스 소스가 맛있다', '가스⛽'],
+      ['아메리카노 한 잔', '아메리카🌎'],
+      ['배포 파이프라인 실행', '파이프🪈'],
+      ['아무리 노력해도', '무리🪿'],
+      ['산산조각 났다', '조각🍕'],
+      ['심장 정지하는 줄', '지하🚇'],
+      ['최신화 유료분', '신화🪽'],
+      ['너무 화가 나고', '화가👨‍🎨'],
+      ['메신저 확인 중', '⛎'],
+      ['쿨감 템 두 개만 올리면', '개🐕‍🦺'],
+      ['상대하는 입장에선', '입장🎟️'],
+      ['수직 낙하했다', '수직🚦'],
+      ['레이드 파티원들', '파티🎉'],
+      ['수정 사항 14개', '수정🔮'],
+      ['메모리 누수 확인', '메모📝리'],
+      ['핵심 기술 유출', '기술🥷'],
+      ['벌써 끝났네', '벌🐝써'],
+      ['더 이상 없습니다', '이2️⃣상'],
+      ['사실대로 말했다', '사4️⃣실'],
+      ['사소한 실수', '사4️⃣소'],
+      ['일단 요약함', '일1️⃣단'],
+      ['평범한 일상', '일1️⃣상'],
+      ['해결법 아는 분', '해🌞결'],
+      ['먼저 말해서', '해🌞'],
+      ['강등 당했다', '했🌞다'],
+      ['대충 요약했어요', '했🌞어요'],
+      ['밤새워서 준비', '새🐦'],
+      ['재방문 의사 100%', '의사🩺'],
+      ['고기 양도 넉넉', '양🐑'],
+      ['고기 양도 넉넉', '양♈'],
+      ['갓 담근 겉절이', '갓🙏'],
+      ['표 테두리 맞추기', '표🎫'],
+      ['책임감이 강하다', '책📖임'],
+      ['GPU 드라이버 오류', '드라이버🪛'],
+      ['새로 산 RTX4090', '산⛰️'],
+      ['방 안 온도가 내려감', '안❌'],
+      ['금고 안에 있던 현금', '안❌'],
+      ['오늘 안에 못 잡으면', '안❌'],
+      ['집 안이 조용하다', '안❌'],
+      ['관짝에 못 박혔음', '못❌'],
+      ['못을 박았다', '못❌'],
+      ['네 번째 판', '네🫵'],
+      ['네 개만 주세요', '네🫵'],
+      ['네 명이 모였다', '네🫵'],
+      ['10연차 눌렀다', '연차🏖️'],
+      ['자세한 수치', '자😴세'],
+      ['아는 분은 연락', '분🕒'],
+      ['총 3시간 걸림', '총🔫'],
+      ['약 1조 규모', '약💊'],
+      ['짐 가방 들고', '짐🗿'],
+      ['조합으로 가면 터짐', '가면🎭'],
+      ['속이 쓰리고 아프다', '속이🎭'],
+      ['피해 추산 약 1조 2000억원', '1조🤯'],
+      ['중복 금액 5000원 ~ 189000원', '~🎶'],
+      ['지하 창고에서 기다렸다', '지하🚇'],
+      ['행복하지 않다고 말했다', '행복🥰'],
+      ['괜찮지 않다고 했다', '괜찮👌'],
+      ['축하하기 위한 자리가 아닙니다', '축하🎉'],
+    ];
+    for (const [input, banned] of traps) {
+      for (const seed of [1, 7, 42026]) {
+        expect(render(input, seed), `${input} (seed ${seed})`).not.toContain(banned);
+      }
+    }
+    expect(render('너무 화가 나고 억울하다', 42026)).toContain('화가😡');
+    expect(render('돈가스 맛집', 42026)).toMatch(/돈가스(?:🍛|🍖)/u);
+    expect(render('오늘 패치노트 칼질당함. 민심 나락감. 상향 하향 조정.', 42026)).not.toContain('✅');
+    expect(
+      render(
+        '전공 필수 조별과제 발표가 내일 오전 9시인데 팀원이 일주일째 단톡방 읽씹하고 잠수 탄 거 실화냐. 괜히 나만 깐깐한 사람 될까 봐 걱정된다.',
+        42026
+      )
+    ).not.toContain('⛓️');
+    expect(
+      analyzeInput('결제 누락 및 데이터 유실 사고에 대해 깊은 謝罪의 말씀을 드립니다. 공식 사과문 확인 바라며 실망을 드려 죄송합니다.')
+        .rhetoric
+    ).toBe('apology');
+    const longEnd = `${'조별과제 때문에 정말 너무 피곤하다. '.repeat(4)}다음 학기엔 시간표 짜게 해 주세요!`;
+    for (const seed of [1, 7, 42026]) {
+      expect(render('십오 년 전 그날', seed)).toContain('십오 년 전 그날');
+      expect(render(longEnd, seed)).not.toMatch(/시간⏰{2,}|주🎁{2,}/u);
+    }
+  });
+
+  it('fixes Astra review blockers B1-B7 and excludes gacha pulls from worker cues', () => {
+    // B1: short inputs and pre-emojied short inputs stay strictly idempotent on pass 2
+    for (const text of ['오늘 비', '오늘 비 ☔']) {
+      for (const seed of [1, 7, 19, 42026]) {
+        const once = transformText(text, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(twice.text, `${text} (seed ${seed})`).toBe(once.text);
+        if (text === '오늘 비 ☔') {
+          expect(once.text, `${text} (seed ${seed})`).toBe(text);
+        }
+      }
+    }
+
+    // B2: [속보] promo opener and hype alert brackets never double sirens or prepend ✨ on pass 2
+    for (const text of ['[속보] 한정 특가 5000원!', '[속보] 오늘 한정 특가 5000원!']) {
+      for (const seed of [1, 7, 19, 42026]) {
+        const once = transformText(text, { language: 'ko', seed });
+        const twice = transformText(once.text, { language: 'ko', seed });
+        expect(once.text, `${text} (seed ${seed})`).not.toContain('🚨 [🚨');
+        expect(twice.text, `${text} (seed ${seed})`).toBe(once.text);
+      }
+    }
+    for (const seed of [42026, 1, 7, 19]) {
+      const hypeNews = transformText(
+        '[속보] 사내 커피머신 결국 고장. 단독 취재 결과 충격적인 사실이 밝혀졌다.',
+        { language: 'ko', style: 'hype', seed }
+      );
+      expect(hypeNews.text, `hype news seed ${seed}`).not.toContain('🚨🚨🚨');
+    }
+
+    // B3: theme, style, persona, and text stay stable when promo adds spaces
+    const b3 = '집착은 이제 그만! 오늘만 한정 판매 5000원에 구매하면 정말 특별한 선물을 하나 더 드립니다.';
+    for (const seed of [1, 7, 19, 42026]) {
+      const once = transformText(b3, { language: 'ko', seed });
+      const twice = transformText(once.text, { language: 'ko', seed });
+      expect(once.stats.detectedTheme).toBe('obsession');
+      expect(once.stats.detectedStyle).toBe('promo');
+      expect(once.stats.appliedPersona).toBe('⛓️');
+      expect(twice.stats.detectedTheme).toBe('obsession');
+      expect(twice.stats.detectedStyle).toBe('promo');
+      expect(twice.stats.appliedPersona).toBe('⛓️');
+      expect(twice.text).toBe(once.text);
+    }
+
+    // B4: clear complaints veto promo even with >= 2 exclusive cues; normal 4-pt promo stays promo
+    const complaintPromo =
+      '할인 쿠폰으로 5000원에 주문했는데 배달팁 4500원에 국물 누락, 최악이다. 다시는 안 시켜.';
+    expect(analyzeInput(complaintPromo).style).not.toBe('promo');
+    expect(render(complaintPromo, 42026)).not.toMatch(/[０-９]/u);
+    expect(analyzeInput('단돈 5000원 판매 이벤트!').style).toBe('promo');
+
+    // B5: negation 안 keeps ❌ before verbs while spatial 안 stays protected
+    expect(render('오늘 안 간다', 42026)).toContain('안❌');
+    expect(render('버스 안 탔다', 42026)).toContain('안❌');
+
+    // B6: 사과 distinguishes fruit counters from apology phrases
+    const apple = render('사과 한 개 먹었다', 42026);
+    expect(apple).toMatch(/사과[🍎🍏]/u);
+    expect(apple).not.toContain('🙇');
+    const apology1 = render('진심으로 사과를 드립니다', 42026);
+    expect(apology1).toContain('사과🙇');
+    expect(apology1).not.toMatch(/[🍎🍏]/u);
+    expect(render('사과 한 줄로 끝낼 일도', 42026)).toContain('사과🙇');
+
+    // B7-KO: negated climax predicate never emits positive emoji or stacks it
+    const negClimax = `${'오랜 시간 정말 많이 고민하고 생각하고 기다렸습니다. '.repeat(3)}합격하지 못했다!`;
+    for (const seed of [1, 7, 19, 42026]) {
+      const out = transformText(negClimax, { language: 'ko', stackEmojis: false, seed }).text;
+      expect(out, `B7-KO seed ${seed}`).not.toMatch(/합격.*🎉/u);
+      expect(out, `B7-KO seed ${seed}`).not.toMatch(/합격하지\s*못[^\s!]*(\p{Extended_Pictographic})\1/u);
+    }
+
+    // Minor 1: \d+연차 does not trigger worker theme
+    const gachaPull = '이번 가챠 10연차에 나는 실패했다';
+    expect(analyzeInput(gachaPull).theme.id).toBe('gamer');
+    expect(render(gachaPull, 42026)).not.toContain('👔');
+  });
+
+  it('fixes Astra Round 2 surgical bugs (multiline spec, 배달팁 무료, 안 boundary, 사과 하나, 사랑 안 해)', () => {
+    const seeds = [...Array.from({ length: 100 }, (_, i) => i), 42026];
+
+    // 1. Preserve newlines during horizontal whitespace collapse so multiline spec stays spec
+    const multiSpec = '체력 100\n마나 50\n방어력 30';
+    expect(analyzeInput(multiSpec, 'ko')).toMatchObject({ rhetoric: 'spec', theme: { id: 'spec' } });
+    for (const seed of seeds) {
+      const once = transformText(multiSpec, { language: 'ko', seed });
+      const twice = transformText(once.text, { language: 'ko', seed });
+      expect(once.stats.detectedTheme, `spec seed ${seed}`).toBe('spec');
+      expect(twice.text, `spec pass2 seed ${seed}`).toBe(once.text);
+    }
+
+    // 2. 배달팁 무료 stays promo while angry 배달팁 complaints (even mentioning 무료라더니) stay vetoed
+    const freeTip = '한정 특가 5000원! 배달팁 무료!';
+    const baitTip = '할인 쿠폰으로 5000원에 주문했는데 배달팁 무료라더니 4500원 받네.';
+    expect(analyzeInput(freeTip, 'ko').style).toBe('promo');
+    expect(analyzeInput(baitTip, 'ko').style).not.toBe('promo');
+    for (const seed of seeds) {
+      const freeOnce = transformText(freeTip, { language: 'ko', seed });
+      const freeTwice = transformText(freeOnce.text, { language: 'ko', seed });
+      expect(freeOnce.stats.detectedStyle, `freeTip seed ${seed}`).toBe('promo');
+      expect(freeOnce.text, `freeTip seed ${seed}`).toContain('５０００원');
+      expect(freeTwice.text, `freeTip pass2 seed ${seed}`).toBe(freeOnce.text);
+
+      const baitOnce = transformText(baitTip, { language: 'ko', seed });
+      const baitTwice = transformText(baitOnce.text, { language: 'ko', seed });
+      expect(baitOnce.stats.detectedStyle, `baitTip seed ${seed}`).not.toBe('promo');
+      expect(baitOnce.text, `baitTip seed ${seed}`).toContain('4500원');
+      expect(baitOnce.text, `baitTip seed ${seed}`).not.toMatch(/[０-９]/u);
+      expect(baitTwice.text, `baitTip pass2 seed ${seed}`).toBe(baitOnce.text);
+    }
+    expect(
+      analyzeInput(
+        '할인 쿠폰으로 5000원에 주문했는데 배달팁 4500원에 국물 누락, 최악이다. 다시는 안 시켜.',
+        'ko'
+      ).style
+    ).not.toBe('promo');
+
+    // 3. 안 distinguishes negation before predicates from bare/particle spatial nouns
+    for (const text of ['전혀 안 불편해', '안 불러', '오늘 안 간다', '버스 안 탔다']) {
+      expect(render(text, 42026), text).toContain('안❌');
+    }
+    for (const text of ['방 안 침대', '방 안', '금고 안에 있던 현금', '오늘 안에 못 잡으면']) {
+      expect(render(text, 42026), text).not.toContain('안❌');
+    }
+
+    // 4. 사과 하나 (+ particles) is fruit, while 사과합니다 / 사과해 / 진심으로 사과를 드립니다 stay apology
+    for (const seed of seeds) {
+      const fruit = transformText('사과 하나 먹었다', { language: 'ko', seed }).text;
+      expect(fruit, `사과 하나 seed ${seed}`).toMatch(/사과[🍎🍏]/u);
+      expect(fruit, `사과 하나 seed ${seed}`).not.toMatch(/(?:🙇|🙏)/u);
+    }
+    const fruitParticle = render('사과 하나만 먹었다', 42026);
+    expect(fruitParticle).toMatch(/사과[🍎🍏]/u);
+    expect(fruitParticle).not.toMatch(/(?:🙇|🙏)/u);
+    for (const text of ['진심으로 사과를 드립니다', '사과합니다', '사과해']) {
+      const out = render(text, 42026);
+      expect(out, text).toMatch(/(?:🙇|🙏)/u);
+      expect(out, text).not.toMatch(/[🍎🍏]/u);
+    }
+    for (const seed of [1, 7, 42026]) {
+      const notice = render('공식 사과문 게시', seed);
+      expect(notice, `사과문 seed ${seed}`).toMatch(/사과문(?:🙇|🙏)/u);
+      expect(notice, `사과문 split seed ${seed}`).not.toMatch(/사과(?:🙇|🙏)문/u);
+    }
+
+    // 5. 사랑 안 해! suppresses positive heart emojis and climax stacking across all 101 seeds
+    const negLove = `${'오랜 시간 정말 많이 고민하고 생각하고 기다렸습니다. '.repeat(3)}사랑 안 해!`;
+    for (const seed of seeds) {
+      const once = transformText(negLove, { language: 'ko', stackEmojis: false, seed });
+      const twice = transformText(once.text, { language: 'ko', stackEmojis: false, seed });
+      const tail = once.text.slice(once.text.indexOf('사랑'));
+      expect(tail, `사랑 안 해! heart seed ${seed}`).not.toMatch(
+        /(?:❤️|💕|💘|💖|💗|💓|💞|💝|♥️|❤|♥)/u
+      );
+      expect(tail, `사랑 안 해! stack seed ${seed}`).not.toMatch(/(\p{Extended_Pictographic})\1/u);
+      expect(twice.text, `사랑 안 해! pass2 seed ${seed}`).toBe(once.text);
+    }
+  });
+
+  it('revives Korean internet jamo slang tokens including ㄹㅇ', () => {
+    const cases: readonly [string, RegExp][] = [
+      ['ㄹㅇ', /^ㄹㅇ💯$/u],
+      ['ㄷㄷㄷ', /^ㄷㄷㄷ(?:😱|🥶)$/u],
+      ['ㅇㄱㄹㅇ', /^ㅇㄱㄹㅇ(?:💯|🔥)$/u],
+      ['ㅂㅂㅂㄱ', /^ㅂㅂㅂㄱ(?:💯|⚖️)$/u],
+      ['ㄴㅇㄱ', /^ㄴㅇㄱ(?:🤯|⚡)$/u],
+      ['ㅎㄷㄷ', /^ㅎㄷㄷ(?:😱|🥶)$/u],
+      ['ㄱㅅ', /^ㄱㅅ(?:🙏|🙇)$/u],
+      ['ㅇㅅㅇ', /^ㅇㅅㅇ(?:😶|😐)$/u],
+    ];
+    for (const [token, pattern] of cases) {
+      expect(render(token, 42026), token).toMatch(pattern);
+    }
+  });
+});

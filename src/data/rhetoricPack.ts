@@ -5,7 +5,7 @@ import { parseSemanticBlocks } from './memePack';
 
 // Words that only carry these meanings while the text is about a game.
 export const GAME_LEXICON: Readonly<Record<string, readonly string[]>> = parseSemanticBlocks([
-  '사기:👑|🐐 조정:🔧|⚖️ 상향:⬆️|📈 하향:⬇️|📉 버프:⬆️|💪 너프:⬇️|📉 증가:📈|⬆️ 감소:📉|⬇️ 상승:📈|⬆️ 하락:📉|⬇️ 계수:🧮|📐 확률:🎲 치명타:💥 데미지:💥 피해량:💥|🩸 피해:💥|🩸 마나:🔷 스탯:📋 사거리:🏹|🎯 이동:💨 이속:💨 공속:⚡ 범위:🎯 수정:🛠️|✅ 개선:✨|✅ 변경:🔄 보상:🎁 삭제:🗑️ 추가:🆕',
+  '사기:👑|🐐 조정:🔧|⚖️ 상향:⬆️|📈 하향:⬇️|📉 버프:⬆️|💪 너프:⬇️|📉 증가:📈|⬆️ 감소:📉|⬇️ 상승:📈|⬆️ 하락:📉|⬇️ 계수:🧮|📐 확률:🎲 치명타:💥 데미지:💥 피해량:💥|🩸 피해:💥|🩸 마나:🔷 스탯:📋 사거리:🏹|🎯 이동:💨 이속:💨 공속:⚡ 범위:🎯 수정:🛠️|🔧 개선:✨|✅ 변경:🔄 보상:🎁 삭제:🗑️ 추가:🆕 미드:⚔️|🧙 정글:🌿|⚔️ 탑:🛡️|⚔️ 메타:🔄|👑 룬:🔮|⚡ 딜:⚔️|💥 강타:⚡|👊 넥서스:💎|🏰 방관:🗡️|💥',
 ]);
 
 /**
@@ -15,7 +15,7 @@ export const GAME_LEXICON: Readonly<Record<string, readonly string[]>> = parseSe
 export const RHETORIC_PROFILES: Readonly<Record<RhetoricId, RhetoricProfile>> = {
   patch: {
     id: 'patch',
-    theme: { id: 'patch', emoji: '🛠️', keywords: [], beats: ['🔧', '✅', '❗'] },
+    theme: { id: 'patch', emoji: '🛠️', keywords: [], beats: ['🔧', '⚖️', '❗'] },
     cues: [
       [/패치\s?노트/, 2],
       [/핫픽스/, 2],
@@ -61,13 +61,17 @@ export const RHETORIC_PROFILES: Readonly<Record<RhetoricId, RhetoricProfile>> = 
     theme: { id: 'apology', emoji: '🧑‍💼', keywords: [], beats: ['🙏', '💧', '🙇'] },
     cues: [
       [/죄송/, 2],
-      [/사과(?:드|의 말|를 드)/, 2],
+      [/사과(?:문|드|의 말|를 드)|謝罪/, 2],
       [/불편을 (?:드|끼)/, 2],
       [/재발\s?방지/, 2],
       [/심려/, 1.5],
+      [/실망을 드|송구/, 1.5],
       [/양해/, 1],
       [/점검/, 1],
       [/보상/, 1],
+      [/유실|장애|누락/, 1],
+      [/사고(?:에|로|가|를)/, 0.5],
+      [/환불/, 0.5],
       [/고객|이용자/, 0.5],
     ],
     threshold: 3.5,
@@ -122,6 +126,8 @@ export const UNRELATED_TAILS: Readonly<Record<string, RegExp>> = {
   레알: /^마드/,
   재발: /^[견행]/,
   사기: /^(?:업|그릇|꾼|당|치)/,
+  드립: /^니/,
+  메모: /^리/,
 };
 
 export interface InterjectionRule {

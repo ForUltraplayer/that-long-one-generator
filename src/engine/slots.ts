@@ -32,6 +32,7 @@ export interface SlotCandidate {
   /** `bypass` is selected first and never charged to the budget; `pinned` is selected first but charged. */
   priority?: 'bypass' | 'pinned';
   stackTimes?: number;
+  noClimaxStack?: boolean;
 }
 
 export type MemeDict = Readonly<Record<string, readonly string[]>>;
@@ -67,10 +68,18 @@ export interface LineOptions {
   isLastLiveLine: boolean;
 }
 
+export interface ExistingAnchor {
+  syllablePos: number;
+  emojiCount: number;
+}
+
 export interface LineCandidates {
   candidates: SlotCandidate[];
   totalSyllables: number;
   hasAlert: boolean;
+  existingSlots?: number;
+  existingEmojiCount?: number;
+  existingAnchors?: readonly ExistingAnchor[];
 }
 
 export interface AnalyzedLine {

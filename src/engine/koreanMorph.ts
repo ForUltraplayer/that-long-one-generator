@@ -128,11 +128,11 @@ const MIN_TWO_SYL_STEM_SUFFIXES: ReadonlySet<string> = new Set([
 // The hyphen in the last group must stay escaped: `–-가` would be a range that silently drops jamo and arrows.
 // Keycap emojis come first, and words stop before one, so its digit never reads as a number.
 const TOKEN_RE =
-  /(\s+)|([?!.,;:~'"“”‘’()[\]{}…·—–-]+)|((?:\d+(?:,\d{3})*(?:\.\d+)?(?:[가-힣A-Za-z0-9%]+)?|[가-힣A-Za-z0-9]+)(?!\uFE0F?\u20E3))|((?:[0-9#*]\uFE0F?\u20E3)+|[^\s?!.,;:~'"“”‘’()[\]{}…·—–\-가-힣A-Za-z0-9]+)/g;
+  /(\s+)|([?!.,;:~'"“”‘’()[\]{}…·—–-]+)|((?:[A-Za-z]+(?:\d+(?:\.\d+)+|\.\d+(?:\.\d+)*)[가-힣A-Za-z0-9]*|\d+(?:,\d{3})*(?:\.\d+)?(?:[가-힣A-Za-z0-9%]+)?|[가-힣A-Za-z0-9]+)(?!\uFE0F?\u20E3))|((?:[0-9#*]\uFE0F?\u20E3)+|[^\s?!.,;:~'"“”‘’()[\]{}…·—–\-가-힣A-Za-z0-9]+)/g;
 
-// Latin names with digits (`RTX4090`, `RTX-4090`) and numbers that carry a Japanese unit or a yen sign.
+// Latin names/versions with digits (`RTX4090`, `RTX-4090`, `v2.4.1`), Korean phone numbers, and Japanese amounts.
 const FOREIGN_NUMBER_RE =
-  /(?<![A-Za-z0-9]|[A-Za-z0-9][-_])[A-Za-z](?=[A-Za-z_-]*\d)[A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*|\d+(?:,\d{3})*(?:\.\d+)?(?:\p{Script=Han}+|[ァ-ヺー]+|[ぁ-ゖ]+|[ \u3000]+(?:円|秒|ミリ秒|倍|回|個|人|名|万|億|ポイント))|[¥￥][ \u3000]?\d+(?:,\d{3})*/gu;
+  /(?<![A-Za-z0-9]|[A-Za-z0-9][-_])[A-Za-z](?=[A-Za-z_-]*\d|\.\d)[A-Za-z0-9]*(?:[-_][A-Za-z0-9]+|\.[0-9][A-Za-z0-9]*)*|(?<!\d)(?:0\d{1,2}-\d{3,4}-\d{4}|1[568]\d{2}-\d{4})(?!\d)|\d+(?:,\d{3})*(?:\.\d+)?(?:\p{Script=Han}+|[ァ-ヺー]+|[ぁ-ゖ]+|[ \u3000]+(?:円|秒|ミリ秒|倍|回|個|人|名|万|億|ポイント))|[¥￥][ \u3000]?\d+(?:,\d{3})*/gu;
 
 /** Names and amounts that stay in one piece whatever a custom rule matches, including `4090Ti` and `5000mAh`. */
 const WHOLE_NAME_RE = new RegExp(

@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { transformText } from '../transformer';
+import type { StyleId } from '../types';
 import { KO_GOLDEN_INPUTS } from './koGoldenInputs';
 
 const GOLDEN_PATH = resolve(
@@ -75,4 +76,21 @@ describe('Korean golden output', () => {
       expect(actual.filter((entry) => entry.input === input)).toEqual(expected);
     }
   );
+
+  it('stays strictly idempotent on pass 2 across all 480 cases', () => {
+    const failures = actual.flatMap((entry) => {
+      const second = transformText(entry.output, {
+        style: entry.style as StyleId,
+        seed: entry.seed,
+      });
+      const sameMeta =
+        second.stats.detectedTheme === entry.stats.detectedTheme &&
+        second.stats.detectedStyle === entry.stats.detectedStyle &&
+        second.stats.appliedPersona === entry.stats.appliedPersona;
+      return second.text === entry.output && sameMeta
+        ? []
+        : [{ style: entry.style, seed: entry.seed, input: entry.input.slice(0, 24), first: entry.output, second: second.text }];
+    });
+    expect(failures).toEqual([]);
+  });
 });

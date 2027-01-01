@@ -32,7 +32,11 @@ export const JA_RHETORIC_PROFILES: Readonly<Record<RhetoricId, RhetoricProfile>>
   manifesto: {
     ...RHETORIC_PROFILES.manifesto,
     cues: [
-      [/本日をもって|今日をもって|本日をもちまして/, 2],
+      [/(?:本日|今日|今月末|今年度末)をもちまして|(?:本日|今日|今月末)をもって/, 2],
+      [/応援活動を終了|活動を終了/, 1.5],
+      [/離れることに|推し活から離れ/, 1.5],
+      [/一区切り/, 1],
+      [/卒業(?:します|いたします|することに)/, 1],
       [/撤回/, 1.5],
       [/引退/, 1],
       [/宣言/, 1.5],
@@ -103,13 +107,19 @@ export const JA_SPEC_FIGURE_RE = new RegExp(
 
 /** Words that make `火力`, `確率`, `修正`, or `人権` a game term; those words never vouch for themselves. */
 export const JA_GAME_CONTEXT_RE =
-  /ガチャ|ナーフ|バフ|ゲーム|キャラ|スキル|クールタイム|攻撃力|防御力|ダメージ|環境トップ|環境最強|編成|ランクマ|アプデ|上方修正|下方修正|詫び石|課金|SSR|星[45]|石を?配布|必殺技|サ終|ソシャゲ/;
+  /ガチャ|ナーフ|バフ|ゲーム|キャラ|スキル|クールタイム|攻撃力|防御力|ダメージ|環境トップ|環境最強|編成|ランクマ|アプデ|アップデート|上方修正|下方修正|詫び石|課金|SSR|星[45]|石を?配布|必殺技|サ終|ソシャゲ|処理落ち|(?<![A-Za-z0-9])VRAM(?![A-Za-z0-9])|パケロス|(?<![ァ-ヺー])ピング(?![ァ-ヺー])|(?<![A-Za-z0-9])PvP(?![A-Za-z0-9])|サーバー|フレーム|(?<![A-Za-z0-9])FPS(?![A-Za-z0-9])|起き攻め|完凸|すり抜け|(?<![A-Za-z0-9])DPS(?![A-Za-z0-9])|バランス崩壊|環境破壊|回線落ち|マッチング/;
 
 // A neutral meeting notice must not be mocked, so a workplace cue and a complaint cue are both required.
 export const JA_WORKPLACE_CUE_RE =
   /残業|定時|有給|上司|(?<!\p{Script=Han})会議(?!室)|月曜|出社|出勤|退勤|納期|社畜|職場|仕事/u;
 export const JA_COMPLAINT_CUE_RE =
-  /だる[いすく]|ダル[いすく]|しんど[いす]|帰りた[いす]|辞めた[いす]|つら[いす](?!ら)|ムカつ|イライラ|最悪|地獄|疲れた|限界|無理(?!やり)|やってられ|勘弁/;
+  /だる[いすく]|ダル[いすく]|しんど[いす]|帰りた[いす]|辞めた[いす]|つら[いす](?!ら)|ムカつ|イライラ|最悪|地獄|疲れた|限界|無理(?!やり|しな|せず|のない|はな)|やってられ|勘弁|ついていけない|やり直し|異動したい/;
+
+export const JA_WORKPLACE_KEYWORDS: readonly string[] = [
+  '残業', '定時', '有給', '上司', '課長', '部長', '定例会議', '議事録', '月曜', '出社', '出勤',
+  '退勤', '納期', '社畜', '職場', '仕事', '転職', '年収', '福利厚生', '職務経歴書', '異動',
+  '部下', '終電', '朝礼', 'ブラック企業',
+];
 
 export const JA_WORKPLACE_THEME: ThemeProfile = {
   id: 'worker',

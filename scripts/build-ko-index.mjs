@@ -30,14 +30,38 @@ const STOPWORDS = new Set([
   // Noisy emojibase Korean tags that misfire on everyday and civic words
   '쏠려', '서비스', '변화', '미국', '가이드', '안내', '보조', '영광', '갱신',
   '아무거나', '끝났어', '지겨워',
+  '게이', '페이', '지불', '내기', '아메리카', '파이프', '무리', '조각',
+  '신화', '입장', '수직', '수정', '기술', '사고', '비용', '한시', '정각',
+  '가로', '드라이버',
 ]);
+
+const ZODIAC_EMOJIS = new Set([
+  '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓', '⛎',
+]);
+
+const ZODIAC_EXCLUDED_KEYS = new Set([
+  '메신저', '별점', '양', '별', '물', '뱀', '활', '사자', '황소', '전갈',
+  '염소', '물고기', '물병', '쌍둥이', '처녀', '천칭', '궁수', '사수', '게',
+]);
+
+const KEY_EMOJI_EXCLUSIONS = {
+  불: new Set(['💲']),
+  다리: new Set(['🍗']),
+};
+
+function isExcludedKeyEmoji(keyword, emoji) {
+  if (ZODIAC_EXCLUDED_KEYS.has(keyword) && ZODIAC_EMOJIS.has(emoji)) {
+    return true;
+  }
+  return KEY_EMOJI_EXCLUSIONS[keyword]?.has(emoji) ?? false;
+}
 
 const ONE_SYLLABLE_ALLOWLIST = new Set([
   '잠', '술', '별', '칼', '총', '꿈', '땀', '뼈', '약', '춤',
   '빵', '밥', '불', '꽃', '산', '숲', '섬', '새', '돌', '집',
   '손', '귀', '입', '코', '발', '옷', '국', '떡', '똥', '벽',
   '비', '책', '컵', '펜', '표', '풀', '혀', '힘', '곰', '닭',
-  '뱀', '벌', '소', '쥐', '양', '용', '개', '뇌', '숨', '잎',
+  '뱀', '벌', '소', '쥐', '용', '개', '뇌', '숨', '잎',
   '잔', '종', '창', '탑', '탕', '톱', '활', '문', '왕', '욕',
   '귤', '콩', '면', '쌀', '재', '끈', '덫', '닻', '북', '붓',
   '빗', '실', '벨', '링', '꿀',
@@ -128,6 +152,9 @@ for (const entry of rawData) {
       continue;
     }
     if (!isOneSyl && key.length > 2 && baseScore < 3 && TRAILING_PARTICLE_RE.test(key)) {
+      continue;
+    }
+    if (isExcludedKeyEmoji(key, emoji)) {
       continue;
     }
     const score = baseScore * 100 - tags.length - groupPenalty;

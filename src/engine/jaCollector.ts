@@ -6,6 +6,7 @@ import {
   JA_FALLBACK_THEME,
   JA_HYPE_STACK_KEYS,
   JA_LEXICON,
+  JA_POSITIVE_KEYS,
   JA_THEMES,
   JA_WEAK_KEYS,
   LAUGHING_KEYS,
@@ -21,6 +22,7 @@ import {
   JA_SPEC_FIGURE_RE,
   JA_SPEC_STAT_RE,
   JA_WORKPLACE_CUE_RE,
+  JA_WORKPLACE_KEYWORDS,
   JA_WORKPLACE_LEXICON,
   JA_WORKPLACE_THEME,
 } from '../data/jaRhetoricPack';
@@ -28,7 +30,7 @@ import { maskAddresses } from './addresses';
 import { normalizeWidth, readDirection, tokenizeJapanese, type JaToken } from './japaneseMorph';
 import { countTextStats, isEmojiGrapheme, isEmojiOnly, splitGraphemes } from './koreanMorph';
 import { pickOne } from './prng';
-import { isAtOrAfter, rankRhetoric, refKey, type DocumentRules } from './rhetoric';
+import { isAtOrAfter, PACING_ZONES, rankRhetoric, refKey, zoneAt, type DocumentRules } from './rhetoric';
 import {
   extractCheckEmojis,
   pickWeightedEmoji,
@@ -61,7 +63,11 @@ const PINNED_MIN_DENSITY = 50;
 const OJISAN_MIN_CUES = 2;
 const HYPE_MIN_CUES = 2;
 const EMPHATIC_RE = /^(?:頼む|お願い|ついに|マジ|まじ|ガチ|絶対|本当に|結局|今すぐ|二度と|一生|一切)/;
-const JA_DARK_VETO_RE = /地獄|殺[しさすせ]|殺人|復讐|裏切|卑劣|絶望|残酷|狂気|処刑|破滅|死[なにんぬ]|生き残|呪い|悪夢/;
+const JA_DARK_VETO_RE =
+  /地獄|殺[しさすせ]|殺人|復讐|裏切|卑劣|絶望|残酷|狂気|処刑|破滅|死[なにんぬ]|生き残|呪い|悪夢|終了|離れる|卒業|引退|苦し|辛[いく]|一区切り|今月末をもって|活動を終了|お別れ|嫌いになりたくない/;
+
+const JA_NEGATING_AFTER_RE =
+  /(?:ない(?:です|でした|から|けど|し|んだ|よ|ね|の|で|って|と|なら|もん|わ)?|ません(?:でした)?|なかった|なくて|なく(?:なる|て)|できず|できない|できなかっ|つもりはない|気はない|わけじゃない|わけではな|ひとつも?ない|なんてな[いく]|来ない|こない|台無し|（皮肉）|\(皮肉\)|と誤解|なんて誤解)/;
 
 const RULES: DocumentRules = {
   // Japanese puts no space after a stop, so the next word never cancels it.
@@ -88,8 +94,20 @@ function scoreSpec(text: string): number {
   return Math.min(stats / 2, figures / 3, separators / 2);
 }
 
+const JA_BOUNDED_KATAKANA_CUES: ReadonlySet<string> = new Set(['ピング']);
+
+function matchesCue(text: string, keyword: string): boolean {
+  if (/^[A-Za-z0-9]+$/.test(keyword)) {
+    return new RegExp(`(?<![A-Za-z0-9])${keyword}(?![A-Za-z0-9])`).test(text);
+  }
+  if (JA_BOUNDED_KATAKANA_CUES.has(keyword)) {
+    return new RegExp(`(?<![ァ-ヺー])${keyword}(?![ァ-ヺー])`).test(text);
+  }
+  return text.includes(keyword);
+}
+
 function countCues(text: string, theme: ThemeProfile): number {
-  return theme.keywords.filter((keyword) => text.includes(keyword)).length;
+  return theme.keywords.filter((keyword) => matchesCue(text, keyword)).length;
 }
 
 /** Text as the cue patterns see it: widths folded and addresses blanked. */
@@ -121,12 +139,17 @@ function detectJapaneseTheme(input: string, text: string): ThemeProfile {
   if (findOjisanLines(input.split('\n')).size > 0) {
     return JA_OJISAN_THEME;
   }
-  if (JA_WORKPLACE_CUE_RE.test(text) && JA_COMPLAINT_CUE_RE.test(text)) {
-    return JA_WORKPLACE_THEME;
+  const hasWorkplace = JA_WORKPLACE_CUE_RE.test(text) && JA_COMPLAINT_CUE_RE.test(text);
+  const workerCues = hasWorkplace
+    ? JA_WORKPLACE_KEYWORDS.filter((kw) => text.includes(kw)).length +
+      ((/(?<!\p{Script=Han})会議(?!室)/u.test(text) && !text.includes('定例会議')) ? 1 : 0) +
+      1
+    : 0;
+  const scored = JA_THEMES.map((theme) => ({ theme, cues: countCues(text, theme) }));
+  if (workerCues > 0) {
+    scored.push({ theme: JA_WORKPLACE_THEME, cues: workerCues });
   }
-  const [best] = JA_THEMES.map((theme) => ({ theme, cues: countCues(text, theme) })).sort(
-    (a, b) => b.cues - a.cues
-  );
+  const [best] = scored.sort((a, b) => b.cues - a.cues);
   return best.cues >= 2 || (best.cues === 1 && text.length < 60) ? best.theme : JA_FALLBACK_THEME;
 }
 
@@ -193,6 +216,7 @@ function collectJapanese(
   const candidates: SlotCandidate[] = [];
   const existingEmojiPositions: { pos: number; emoji: string }[] = [];
   let existingAttachedEmojis = 0;
+  let existingEmojiSlots = 0;
   let sentenceWordHits = 0;
   let plainPeriodsSinceBeat = 0;
   let position = 0;
@@ -242,6 +266,7 @@ function collectJapanese(
     if (token.kind === 'emoji') {
       sentenceWordHits += 1;
       if (ti > 0 && tokens[ti - 1]?.kind !== 'space') {
+        existingEmojiSlots += 1;
         splitGraphemes(token.value)
           .filter(isEmojiGrapheme)
           .forEach((emoji) => {
@@ -252,7 +277,24 @@ function collectJapanese(
       return;
     }
 
-    if (tokens[ti + 1]?.kind === 'emoji') {
+    if (token.kind === 'stop') {
+      const insertedEmojis = splitGraphemes(token.value).filter(
+        (g) => isEmojiGrapheme(g) && !g.startsWith('⁉')
+      );
+      if (insertedEmojis.length > 0) {
+        sentenceWordHits = 0;
+        existingEmojiSlots += 1;
+        existingAttachedEmojis += insertedEmojis.length;
+        insertedEmojis.forEach((emoji) => existingEmojiPositions.push({ pos: start, emoji }));
+        return;
+      }
+    }
+
+    if (
+      tokens[ti + 1]?.kind === 'emoji' ||
+      (tokens[ti + 1]?.kind === 'stop' &&
+        splitGraphemes(tokens[ti + 1].value).some((g) => isEmojiGrapheme(g) && !g.startsWith('⁉')))
+    ) {
       if (token.kind === 'stop') {
         sentenceWordHits = 0;
       }
@@ -260,7 +302,11 @@ function collectJapanese(
     }
 
     if (cueTokens.has(ti)) {
-      push(JA_OJISAN_THEME.beats[rhythm.interjections % JA_OJISAN_THEME.beats.length], 96, 'punct', {
+      const cuePool =
+        token.kind === 'stop' && EXCLAMATION_RE.test(token.norm)
+          ? (['😅', '💦'] as const)
+          : JA_OJISAN_THEME.beats;
+      push(cuePool[rhythm.interjections % cuePool.length], 96, 'punct', {
         priority: 'pinned',
         repeatCheckEmojis: [],
       });
@@ -321,7 +367,9 @@ function collectJapanese(
           { priority: questionSize === undefined ? undefined : 'pinned', repeatCheckEmojis: [] }
         );
       } else if (EXCLAMATION_RE.test(token.norm)) {
-        const emoji = pickOne(restrain(beats), rand);
+        const calm = restrain(beats);
+        const noDuplicateBang = calm.filter((emoji) => emoji !== '❗');
+        const emoji = pickOne(noDuplicateBang.length > 0 ? noDuplicateBang : calm, rand);
         push(emoji, 40, 'punct', { repeatCheckEmojis: splitGraphemes(emoji) });
       } else if (isMild) {
         return;
@@ -349,7 +397,8 @@ function collectJapanese(
 
     if (token.kind === 'punct' && /^[〜~]/.test(token.norm) && !isMild) {
       // `10〜20` is a range, not a drawn-out ending.
-      if (tokens[ti + 1]?.kind !== 'number') {
+      const nextNonSpace = tokens.slice(ti + 1).find((t) => t.kind !== 'space');
+      if (nextNonSpace?.kind !== 'number') {
         const pool = theme.beats.includes('✨') && !isDarkTheme ? ['✨', '🎶'] : restrain(beats);
         push(pickOne(pool, rand), 46, 'punct');
       }
@@ -358,7 +407,26 @@ function collectJapanese(
 
     if (token.hit) {
       const { key, isCurated, repeats } = token.hit;
-      const pool = restrain(isCurated ? token.hit.emojis : token.hit.emojis.slice(0, 2));
+      if (JA_POSITIVE_KEYS.has(key)) {
+        const aheadParts = [token.norm];
+        let seen = 0;
+        for (let k = ti + 1; k < tokens.length && seen < 3; k += 1) {
+          const next = tokens[k];
+          if (next.kind === 'space') {
+            continue;
+          }
+          if (next.kind === 'stop' || (next.kind === 'punct' && /[、,，]/.test(next.norm))) {
+            break;
+          }
+          aheadParts.push(next.norm);
+          seen += 1;
+        }
+        if (JA_NEGATING_AFTER_RE.test(aheadParts.join(''))) {
+          return;
+        }
+      }
+      const rawPool = isDarkTheme && key === '笑う' ? (['😏', '😶'] as const) : token.hit.emojis;
+      const pool = restrain(isCurated ? rawPool : rawPool.slice(0, 2));
       if (LAUGHING_KEYS.has(key) && tokens[ti + 1]?.laughter) {
         return;
       }
@@ -370,6 +438,13 @@ function collectJapanese(
         coreKey: repeats > 1 ? undefined : key,
         emojiPool: pool,
         stackable: JA_HYPE_STACK_KEYS.has(key),
+        noClimaxStack:
+          JA_WEAK_KEYS.has(key) ||
+          key.endsWith(':neg') ||
+          /(?:ない|なかった|なくて|ません|ず|ぬ)(?:です|でした|よ|ね|わ|か|ぞ|な|さ|けど|から|し|んだ|のに|って)?$/.test(
+            token.norm
+          ) ||
+          /^(?:ない|なかっ|なく|できな|ません|ありませ)/.test(tokens[ti + 1]?.norm ?? ''),
         priority: rhetoric === 'news' && JA_ALERT_KEYS.has(key) && isPinnable ? 'pinned' : undefined,
       });
     }
@@ -389,7 +464,13 @@ function collectJapanese(
         )
     );
     const densityFactor = (DENSITY_AT_100[style] * Math.min(100, Math.max(0, opts.density))) / 1000;
-    const lineTarget = Math.round(densityFactor * position);
+    const zoneMult =
+      plan.paced &&
+      !isMild &&
+      zoneAt(plan, plan.lineStarts[opts.line] + Math.floor(position / 2)) === 'opening'
+        ? PACING_ZONES.opening
+        : 1;
+    const lineTarget = Math.round(densityFactor * position * zoneMult);
     const remainingBudget = Math.max(0, lineTarget - existingAttachedEmojis);
     if (
       remainingBudget === 0 ||
@@ -407,6 +488,7 @@ function collectJapanese(
     candidates: isFinalLine && rhetoric !== null && !isMild ? raiseClosing(finalCandidates) : finalCandidates,
     totalSyllables: effectiveSyllables,
     hasAlert: false,
+    existingSlots: existingEmojiSlots,
   };
 }
 
@@ -423,13 +505,19 @@ export function createJapanesePack(
   { theme, rhetoric }: InputAnalysis,
   customRules: readonly CustomRule[]
 ): LanguagePack {
+  const docCueText = toCueText(lines.join('\n'));
   const isGame =
-    rhetoric === 'spec' || rhetoric === 'patch' || JA_GAME_CONTEXT_RE.test(toCueText(lines.join('\n')));
+    rhetoric === 'spec' || rhetoric === 'patch' || JA_GAME_CONTEXT_RE.test(docCueText);
+  const isCrimeOrIncident =
+    ['detective', 'dark', 'horror'].includes(theme.id) ||
+    rhetoric === 'news' ||
+    /事件|捜査|警察|犯人|被害者|事故|マンション|通報|遺体|火災/.test(docCueText);
   const lexicon = {
     curated: {
       ...JA_LEXICON,
       ...(rhetoric ? JA_RHETORIC_PROFILES[rhetoric].lexicon : {}),
       ...(theme === JA_WORKPLACE_THEME ? JA_WORKPLACE_LEXICON : {}),
+      ...(isCrimeOrIncident ? { 現場: ['🔍', '🚨'] as const } : {}),
     },
     index: JA_EMOJI_INDEX,
     isGame,

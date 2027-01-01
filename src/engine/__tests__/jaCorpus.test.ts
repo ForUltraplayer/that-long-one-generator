@@ -812,7 +812,17 @@ describe('dictionaries', () => {
     expect(Object.keys(index).filter((key) => /^[\x20-\x7e]/.test(key))).toEqual([]);
     expect(emojisOf([index]).filter((emoji) => /↩️|↪️|[\u{1F3FB}-\u{1F3FF}]|\p{RI}/u.test(emoji))).toEqual([]);
     expect(index['バレンタインデー']).toBeDefined();
-    expect(Object.keys(koEmojiIndex).length).toBe(3314);
+    expect(Object.keys(koEmojiIndex).length).toBe(3289);
+    for (const key of ['게이', '페이', '지불', '무리', '수직', '신화']) {
+      expect((koEmojiIndex as Readonly<Record<string, readonly string[]>>)[key], key).toBeUndefined();
+    }
+    expect(koEmojiIndex['메신저']).not.toContain('⛎');
+    for (const key of ['におい', 'お腹', 'カジュアル', 'ログ', '保存', '高速', '爪', '小麦']) {
+      expect(index[key], key).toBeUndefined();
+    }
+    expect(index['笑顔']).not.toContain('🙃');
+    expect(index['計算']).not.toContain('➖');
+    expect(index['封筒']).not.toContain('📧');
   });
 
   it('leaves the Korean tokenizer alone', () => {
@@ -1010,5 +1020,143 @@ describe('narrative expansion, polarity, themes, and re-conversion idempotency',
       expect(insertionsOf(mixed, seed).length).toBeGreaterThan(0);
     }
     expect(ja('地獄👹', 1, { customRules: [rule('地獄', '🔥')] })).toBe('地獄🔥👹');
+  });
+});
+
+describe('swarm QA P0/P1/P2 regressions (JA)', () => {
+  it('stays strictly idempotent on pass 2 for ojisan, patch/spec, and emergency maintenance', () => {
+    const samples = [
+      'ミサキチャン、お仕事おつかれサマ〜！今日も寒かったネ〜、風邪ひいてないカナ？？ オジサンは今、ビール飲んでるところダヨ。予約しちゃおうカナ〜、ナンチャッテ！笑',
+      '【v3.8.2 パッチノート】スキル1のダメージ倍率：120%→150%に上方修正、クールタイム：10秒→8秒に短縮。不具合を修正。',
+      'HP：16840 / ATK：2940 / DEF：920 / 会心率：78.5% / クールタイム：10秒→8秒',
+      '【重要】緊急メンテナンス実施のお知らせ（v2.4.1不具合対応）\n\n不具合の修正のため緊急メンテナンスを実施しております。ご不便をおかけし大変申し訳ございません。',
+    ];
+    for (const text of samples) {
+      for (const seed of [1, 7, 42026]) {
+        const once = ja(text, seed);
+        const twice = ja(once, seed);
+        expect(readInsertions(text, once)).not.toBeNull();
+        expect(twice, `${text} (seed ${seed})`).toBe(once);
+      }
+    }
+  });
+
+  it('prevents mid-word/prefix splits, weekday kanji hits, and index homonym traps', () => {
+    const traps: readonly [string, RegExp][] = [
+      ['一部のお客様において二重請求', /🧄/u],
+      ['お腹は空いてるのに', /🫄/u],
+      ['開催日：2026/05/12（火）', /（火[^）]/u],
+      ['カジュアル面談受けた', /👖/u],
+      ['詳細ログを確認', /🪵/u],
+      ['クラウド保存サービス', /🫙/u],
+      ['処理の高速化', /🛣️/u],
+      ['壁に爪を立てながら', /💅/u],
+      ['盗まれた封筒は3本', /📧/u],
+      ['小麦の香りが広がる', /🍞/u],
+      ['12万円飛んだ計算になる', /➖/u],
+      ['台パン寸前だし', /🍞/u],
+      ['起き攻めの有利', /🌅/u],
+      ['現場はマンションの14階で事件の捜査中', /🎫/u],
+      ['床には重さ2.5キロの灰皿', /重さ(?:🪨|😮‍💨)/u],
+      ['また笑顔で会おうな', /🙃/u],
+      ['深夜の廊下で壁に爪を立てながらゆっくり笑っていたんだ', /笑っていたんだ(?:😂|😄)/u],
+      ['チケット倍率が高すぎて全滅', /⛰️/u],
+      ['傘を差し出すあの描写', /差し[^\p{Extended_Pictographic}]*☂️|傘を差し\p{Extended_Pictographic}/u],
+      ['給料を突っ込んで200連', /突っ\p{Extended_Pictographic}/u],
+      ['会議室で後輩たちに責任を押し付けて', /押し\p{Extended_Pictographic}/u],
+      ['あんなにゆるく笑ってお菓子食べてる', /笑ってお\p{Extended_Pictographic}/u],
+      ['ご契約中のお客様には', /お\p{Extended_Pictographic}客様/u],
+      ['文書をお預けいただいた', /お\p{Extended_Pictographic}預け/u],
+      ['ご飯でも食べてお話しできたら', /お\p{Extended_Pictographic}話し/u],
+      ['思い出すのはきっとお前の不器用な励まし', /お\p{Extended_Pictographic}前/u],
+      ['カートにぶち込んだら', /ぶち\p{Extended_Pictographic}込/u],
+      ['結局天井交換まで連れていかれて', /結局天井交換/u],
+      ['1F〜12F→3F〜10Fに縮小', /3F(?:⬇️|📉)〜10F/u],
+    ];
+    for (const [text, bad] of traps) {
+      for (const seed of [1, 7, 42026]) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out)).not.toBeNull();
+        expect(out, `${text} (seed ${seed})`).not.toMatch(bad);
+      }
+    }
+    expect(ja('ご飯でも食べてお話しできたら', 42026)).toContain('お話し');
+    for (const seed of [1, 7, 42026]) {
+      expect(ja('1F〜12F→3F 〜 10Fに縮小', seed)).toContain('3F 〜 10F');
+    }
+    expect(ja('絶望感たるや', 42026)).toMatch(/絶望感.*(?:🕳️|😱)/u);
+    expect(ja('加賀温泉の温泉旅館に北陸新幹線で行った。定例会議で残業削減の話。', 42026)).toMatch(
+      /加賀温泉の♨️.*温泉旅館に(?:♨️|🏯).*北陸新幹線で🚅.*定例会議で📊.*残業削減の🌙/u
+    );
+  });
+
+  it('handles negated polarity and prevents climax stacking on weak or negated slots', () => {
+    const negations: readonly [string, RegExp][] = [
+      ['何かが嫌になったのか分からなくて', /💡|👌/u],
+      ['分からなかった', /💡|👌/u],
+      ['まともに遊べないんだけど', /🎮|🎉/u],
+      ['甘すぎないのが最高', /甘すぎない(?:のに|のが)?(?:🍯|🍬)/u],
+      ['単位を落としたら卒業できないって', /🌸|🎓/u],
+      ['もう誰も助けに来ない', /🆘|🤝/u],
+      ['無理をして笑わなくていいから', /😂|😄/u],
+      ['心が折れた', /❤️(?!‍)/u],
+      ['もう二度とあんたの言葉を信じるつもりはない', /🤝/u],
+      ['俺の足はもう動かないから', /🏃|⚡/u],
+      ['頭が働かないのに', /💼/u],
+      ['感謝の言葉ひとつない', /感謝[^\p{Extended_Pictographic}]*(?:🙏|🙇)/u],
+    ];
+    for (const [text, banned] of negations) {
+      for (const seed of [1, 7, 42026]) {
+        expect(ja(text, seed), `${text} (seed ${seed})`).not.toMatch(banned);
+      }
+    }
+    expect(ja('ボコボコに指摘されて心が折れた', 42026)).toContain('💔');
+
+    const weakClimax = `${'毎日いろんなことを考えていて、なかなか答えが出ない。'.repeat(3)}結局どこにも応募できてない！`;
+    const cheapClimax = `${'雰囲気はとても素敵で、落ち着いて過ごせる良いお店だった。'.repeat(3)}安くはないけど雰囲気込みでリピ確定！`;
+    const notTastyClimax = `${'毎日いろんなことを考えていて、なかなか答えが出ない。'.repeat(3)}あまり美味しくないです！`;
+    for (const seed of [1, 7, 19, 42026]) {
+      expect(ja(weakClimax, seed)).not.toContain('💥💥');
+      expect(ja(cheapClimax, seed)).not.toContain('🏷️🏷️');
+      const notTastyOut = transformText(notTastyClimax, {
+        language: 'ja',
+        stackEmojis: false,
+        seed,
+      }).text;
+      expect(notTastyOut, `B7-JA seed ${seed}`).not.toMatch(/美味しくないです.*(?:😋|🤤)/u);
+      expect(notTastyOut, `B7-JA seed ${seed}`).not.toMatch(/美味しくないです(\p{Extended_Pictographic})\1/u);
+    }
+
+    // B8: katakana boundary guard for ピング inside ショッピング / タイピング
+    for (const text of ['今夜は家族でショッピング！', 'タイピング練習中！']) {
+      expect(analyzeInput(text, 'ja').theme.id, text).not.toBe('gamer');
+      expect(ja(text, 42026), text).not.toContain('🎮');
+    }
+    expect(analyzeInput('ピング300msでパケロスひどい', 'ja').theme.id).toBe('gamer');
+  });
+
+  it('scores worker fairly, detects travel, and treats retirement notices as manifesto rather than hype', () => {
+    const oshiWithOvertime =
+      '推し活でビジュ最高だし生誕祭に向けて痛バとアクスタ準備してる。残業でも頑張れるから本当に無理しなくて大丈夫なレベルで供給が尊い。';
+    expect(analyzeInput(oshiWithOvertime, 'ja').theme.id).toBe('fan');
+
+    const romanceWithWork =
+      '彼氏に既読無視されて4日目。仕事が忙しいだけなのか別れたいのか分からなくて追いLINEするか悩んでる。';
+    expect(analyzeInput(romanceWithWork, 'ja').theme.id).toBe('romance');
+
+    const casualControl =
+      '今週もお疲れさま！もし予定が入っちゃってたら無理しなくて大丈夫だし、最近ずっと残業続きだったみたいだから今日は早めに帰って休んでね。';
+    expect(analyzeInput(casualControl, 'ja').theme.id).not.toBe('worker');
+
+    const retireNotice =
+      '突然のお知らせになりますが、今月末をもってこのアカウントでの応援活動を終了し、推し活から離れることにしました。無理に笑顔で追い続けることが苦しくなり、ここで一区切りつける選択をしました。';
+    expect(analyzeInput(retireNotice, 'ja')).toMatchObject({
+      rhetoric: 'manifesto',
+      style: 'madness',
+    });
+
+    const travelPost =
+      '週末に2泊3日で旅行して温泉旅館と露天風呂を満喫し、北陸新幹線で帰ってお土産も買った。';
+    expect(analyzeInput(travelPost, 'ja').theme.id).toBe('travel');
   });
 });

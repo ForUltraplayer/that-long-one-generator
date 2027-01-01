@@ -1,6 +1,7 @@
 // @file src/engine/japaneseMorph.ts
 // @brief Deterministic Japanese tokenizer: protected spans, guarded longest match, then script runs with hiragana tails.
 import {
+  JA_COMPOUND_TAIL_KEYS,
   JA_INDEX_GUARDS,
   JA_INFLECTED_KEYS,
   JA_KEY_GUARDS,
@@ -99,7 +100,7 @@ const HIRAGANA_BREAK_RE = /(?:[はがをにへともやのねよなわかさだ�
 const KATAKANA_ENDING_RE = /(?:ヨネ|カナ|カモ|[ネヨナワゾ])(?![ァ-ヺー])/y;
 // Very long endings are cut after one of these, so the emoji stays near its word.
 const LONG_TAIL_BREAK_RE =
-  /^(?:(?:な|だ|って)?(?:んだけど|んだが|んだよね|のに|ので)|だったけど|だけど|だから|なので|けど|から|すぎて|すぎる|くて|だった|でした|です(?:が|けど|し)?|ます(?:が|けど|し)?|だし|って|(?:に|で|と)は|[がを]|は(?![いや])|に(?![げぎく])|も(?![うのっ]))/;
+  /^(?:のは|(?:な|だ|って)?(?:んだけど|んだが|んだよね|のに|ので)|だったけど|だけど|だから|なので|けど|から|すぎて|すぎる|くて|だった|でした|です(?:が|けど|し)?|ます(?:が|けど|し)?|だし|って|(?:に|で|と)は|[がを]|は(?![いや])|に(?![げぎく])|も(?![うのっ]))/;
 const MAX_TAIL = 4;
 
 function scriptOf(char: string | undefined): Script {
@@ -308,10 +309,19 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
   const customIn = (start: number, end: number): CustomRule | undefined =>
     hasCustomIn(start, end) ? customAt(nextCustom[start])?.rule : undefined;
 
+  const isParenthesizedWeekday = (key: string, before: string, after: string): boolean =>
+    key.length === 1 &&
+    /^[月火水木金土日]$/.test(key) &&
+    /[（(]$/.test(before) &&
+    /^[）)]/.test(after);
+
   const passesGuards = (key: string, start: number, end: number): boolean => {
     const guard = JA_KEY_GUARDS[key];
     const before = shadow.slice(Math.max(0, start - GUARD_CONTEXT), start);
     const after = shadow.slice(end);
+    if (isParenthesizedWeekday(key, before, after)) {
+      return false;
+    }
     if (key.length === 1 && scriptOf(key) === 'han') {
       const honorificAllowed = guard?.allowHonorific === true && HONORIFIC_RE.test(after);
       if (
@@ -417,8 +427,13 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
 
   const indexAt = (start: number): Match | null => {
     const key = longest(lexicon.index, start, (candidate, end) => {
+      const before = shadow.slice(Math.max(0, start - GUARD_CONTEXT), start);
       const after = shadow.slice(end);
-      if (HONORIFIC_RE.test(after) || JA_INDEX_GUARDS[candidate]?.notAfter?.test(after)) {
+      if (
+        HONORIFIC_RE.test(after) ||
+        JA_INDEX_GUARDS[candidate]?.notAfter?.test(after) ||
+        isParenthesizedWeekday(candidate, before, after)
+      ) {
         return false;
       }
       if (candidate.length === 1) {
@@ -460,6 +475,14 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
     const limit = text.runEnd(coreEnd, 'hira');
     let end = coreEnd;
     while (end < limit && !customAt(end) && !wordInHiraganaAt(end, coreEnd, isKnownCore)) {
+      if (
+        isKnownCore &&
+        ((shadow[end] === 'お' && shadow[end - 1] !== 'お' && text.scriptAt(end + 1) === 'han') ||
+          (shadow[end] === 'ご' && text.scriptAt(end + 1) === 'han') ||
+          (shadow.startsWith('ぶち', end) && text.scriptAt(end + 2) === 'han'))
+      ) {
+        break;
+      }
       end = text.next(end);
     }
     if (end === limit && end > coreEnd) {
@@ -518,7 +541,7 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
           unit === '' &&
           !Number.isNaN(nextWord) &&
           text.match(NOT_UNIT_RE, nextWord) < 0 &&
-          !curatedAt(nextWord),
+          (!curatedAt(nextWord) || shadow.startsWith('フレーム', nextWord)),
         isSigned: sign !== '',
       },
     };
@@ -531,9 +554,11 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       let coreEnd = match.isCurated ? repeatEnd(surface, match.end) : match.end;
       const repeats = (coreEnd - at) / surface.length;
       // `ゲーム中`, `食べ歩き`, and `推し俳優` are single words; `新しい` before a noun is not.
+      // Adverbs such as `結局` never swallow a following kanji compound (`結局天井交換`).
       if (
         text.scriptAt(coreEnd) === 'han' &&
         !/[いうくぐすつぬむるなたてで]$/.test(surface) &&
+        !(JA_KEY_GUARDS[match.key]?.adverb && !(match.key === '一生' && shadow.startsWith('忘れ', coreEnd))) &&
         !customAt(coreEnd) && !wordAtAfterKnown(coreEnd)
       ) {
         coreEnd = openRunEnd(coreEnd, 'han');
@@ -549,6 +574,21 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       do {
         coreEnd = text.next(coreEnd);
       } while (coreEnd < limit && !customAt(coreEnd));
+    }
+    if (script === 'han' && !hasCustomIn(at, coreEnd)) {
+      const compound = shadow.slice(at, coreEnd);
+      const tailKey = [...JA_COMPOUND_TAIL_KEYS].find(
+        (key) =>
+          compound.length > key.length &&
+          compound.endsWith(key) &&
+          !(key === '会議' && compound === '大会議') &&
+          Object.hasOwn(lexicon.curated, key)
+      );
+      if (tailKey) {
+        return push('word', 'word', at, tailEnd(coreEnd, true), {
+          hit: { key: tailKey, emojis: lexicon.curated[tailKey], isCurated: true, repeats: 1 },
+        });
+      }
     }
     return push('word', 'word', at, tailEnd(coreEnd, false));
   };
@@ -662,8 +702,10 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
  * (`コーヒーを飲む☕`) and never between an object and its verb.
  */
 function mergeObjects(tokens: readonly JaToken[]): JaToken[] {
-  return tokens.reduce<JaToken[]>((merged, token) => {
+  return tokens.reduce<JaToken[]>((merged, token, i) => {
     const object = merged.at(-1);
+    const next = tokens[i + 1];
+    const startsCompoundVerb = next?.kind === 'word' && /^\p{Script=Han}/u.test(next.norm);
     if (
       object?.hit &&
       object.kind === 'word' &&
@@ -672,6 +714,7 @@ function mergeObjects(tokens: readonly JaToken[]): JaToken[] {
       token.kind === 'word' &&
       !token.custom &&
       (!token.hit || token.hit.key === '食べ') &&
+      !startsCompoundVerb &&
       /^\p{Script=Han}[ぁ-ゖー]+$/u.test(token.norm)
     ) {
       merged[merged.length - 1] = {
@@ -739,6 +782,19 @@ export function readDirection(tokens: readonly JaToken[], ti: number): 'up' | 'd
   const target = tokens[ti].number;
   if (!target || SCHEDULE_UNIT_RE.test(target.unit)) {
     return null;
+  }
+  let afterIdx = ti + 1;
+  while (tokens[afterIdx]?.kind === 'space') {
+    afterIdx += 1;
+  }
+  if (tokens[afterIdx]?.kind === 'punct' && /^[〜~-]$/.test(tokens[afterIdx].norm)) {
+    let rangeEndIdx = afterIdx + 1;
+    while (tokens[rangeEndIdx]?.kind === 'space') {
+      rangeEndIdx += 1;
+    }
+    if (tokens[rangeEndIdx]?.kind === 'number') {
+      return null;
+    }
   }
   const origin = findOrigin(tokens, ti);
   if (origin === 'unclear') {

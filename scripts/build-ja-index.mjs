@@ -16,7 +16,7 @@ const MAX_GZIP_BYTES = 35 * 1024;
 // so only kanji that read as one concrete noun are kept.
 const ONE_KANJI_ALLOWLIST = new Set([
   ...'涙汗星骨鬼猫狼狐虎鹿牛豚猪象熊鳩亀魚貝蝶蜂蚊花桜桃苺栗豆卵塩酒氷水雪雨雷虹傘雲火炎海山島森',
-  ...'橋駅車船寺塔薬鍵鏡箱靴鞄銃剣盾弓斧矢鐘鈴棺脳肺歯爪月夢恋愛嘘',
+  ...'橋駅車船寺塔薬鍵鏡箱靴鞄銃剣盾弓斧矢鐘鈴棺脳肺歯月夢恋愛嘘',
 ]);
 
 // Two-letter hiragana words collide with particles and fillers (`はい`, `あめ`, `ここ`), so the safe ones are listed.
@@ -48,8 +48,16 @@ const STOPWORDS = new Set([
   コントロール パック ベール フラグ ラム サロン スライダー スコア バット ユリ マンガ マスク フライ サイ ヤシ カバ チッ グッド ジョーイ ダイス ゲイ`.split(/\s+/),
   // Reactions and mimetics that are far more often ordinary grammar or filler
   ...`からだ まさか またか またね さあね おっと おいで ちょっと いいね しずく べろべろ つまむ つまみ はしご いかり かもめ こぼす ふせん しおり もやもや
-  はさみ おまえだ おかしい さわやか のんびり ぼんやり そっくり にやり にっこり あいさつ あせあせ`.split(/\s+/),
+  はさみ おまえだ おかしい さわやか のんびり ぼんやり そっくり にやり にっこり あいさつ あせあせ
+  におい お腹 カジュアル ログ 保存 高速 小麦`.split(/\s+/),
 ]);
+
+const KEY_EMOJI_EXCLUSIONS = {
+  封筒: new Set(['📧', '📨']),
+  計算: new Set(['➖']),
+  笑顔: new Set(['🙃']),
+  緊急: new Set(['🦺']),
+};
 
 const GROUP_PENALTY = {
   4: 0, // Food & Drink
@@ -120,7 +128,7 @@ for (const entry of JSON.parse(readFileSync(sourcePath, 'utf8'))) {
   const penalty = tags.length + (GROUP_PENALTY[entry.group] ?? 8) * 2;
   for (const [text, base] of [[entry.label, 300], ...tags.map((tag) => [tag, 200])]) {
     const key = text.trim();
-    if (!isIndexable(key)) {
+    if (!isIndexable(key) || KEY_EMOJI_EXCLUSIONS[key]?.has(entry.emoji)) {
       continue;
     }
     const bucket = indexMap.get(key) ?? new Map();
