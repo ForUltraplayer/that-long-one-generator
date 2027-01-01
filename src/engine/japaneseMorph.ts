@@ -59,8 +59,8 @@ type Script = 'han' | 'kata' | 'hira' | 'latin' | 'hangul' | 'digit' | 'none';
 const MAX_KEY_LENGTH = 11;
 /** Longest text a `notBefore` guard looks back at. */
 const GUARD_CONTEXT = 12;
-const SMALL_KANA_RE = /^[ゃゅょャュョぁぃぅぇぉァィゥェォ]/;
-const WEIGHTED_RE = /^[\p{Script=Han}ぁ-ゖァ-ヺー가-힣]/u;
+const SMALL_KANA_RE = /^[ゃゅょャュョぁぃぅぇぉァィゥェォ\uFF67-\uFF6E]/;
+const WEIGHTED_RE = /^[\p{Script=Han}ぁ-ゖァ-ヺー\uFF66-\uFF9F가-힣]/u;
 
 // Faces drawn with symbols. Nothing inside one is a word, a laugh, or a sentence stop.
 const KAOMOJI_RE =
@@ -103,13 +103,36 @@ const LONG_TAIL_BREAK_RE =
   /^(?:のは|(?:な|だ|って)?(?:んだけど|んだが|んだよね|のに|ので)|だったけど|だけど|だから|なので|けど|から|すぎて|すぎる|くて|だった|でした|です(?:が|けど|し)?|ます(?:が|けど|し)?|だし|って|(?:に|で|と)は|[がを]|は(?![いや])|に(?![げぎく])|も(?![うのっ]))/;
 const MAX_TAIL = 4;
 
+const NEG_HIRA = '(?:ない|なかっ|なく)';
+const MASU_HIRA = '(?:ます|ませ|まし)';
+// Common 1-kanji verbs that can follow an omitted-particle kanji noun (`明日台風来るって`, `明日大雨降るって`).
+const TRAILING_HAN_VERB_RE = new RegExp(
+  `^(?:来(?:る|た|て|${NEG_HIRA}|${MASU_HIRA}|そう|れる|られ|よう)` +
+    `|降(?:る|った|って|り|ら${NEG_HIRA}|れ)` +
+    `|行(?:く|った|って|き|か${NEG_HIRA}|け|こう)` +
+    `|出(?:る|た|て|${NEG_HIRA}|${MASU_HIRA}|そう|れる|られ|よう)` +
+    `|入(?:る|った|って|り|ら${NEG_HIRA}|れ)` +
+    `|着(?:く|いた|いて|き|か${NEG_HIRA}|け)` +
+    `|立(?:つ|った|って|ち|た${NEG_HIRA}|て)` +
+    `|取(?:る|った|って|り|ら${NEG_HIRA}|れ)` +
+    `|持(?:つ|った|って|ち|た${NEG_HIRA}|て)` +
+    `|飲(?:む|んだ|んで|み|ま${NEG_HIRA}|め)` +
+    `|増え|減(?:る|った|って|り|ら${NEG_HIRA}|れ)` +
+    `|続(?:く|いた|いて|き|か${NEG_HIRA}|け)` +
+    `|[直治](?:る|った|って|り|ら${NEG_HIRA}|れ|す|した|して|さ${NEG_HIRA}|せ)` +
+    `|開(?:く|いた|いて|き|か${NEG_HIRA}|け)` +
+    `|(?:閉|止)ま(?:る|った|って|り|ら${NEG_HIRA}|れ)` +
+    `|落と(?:す|した|して|さ${NEG_HIRA}|せ)` +
+    `|切れ)`
+);
+
 function scriptOf(char: string | undefined): Script {
   if (char === undefined) {
     return 'none';
   }
   return /\p{Script=Han}/u.test(char)
     ? 'han'
-    : /[ァ-ヺー]/.test(char)
+    : /[ァ-ヺー\uFF66-\uFF9F]/.test(char)
       ? 'kata'
       : /[ぁ-ゖゝゞ]/.test(char)
         ? 'hira'
@@ -339,8 +362,8 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
     );
   };
 
-  /** A key never stops in the middle of a kanji or katakana run, except before one noun suffix or another known key. */
-  const endsCleanly = (end: number, findNext: (at: number) => Match | null): boolean => {
+  /** A key never stops in the middle of a kanji or katakana run, except before one noun suffix or segmentable continuation. */
+  const endsCleanly = (end: number, canContinue: (at: number) => boolean): boolean => {
     const last = scriptOf(text.before(end));
     if ((last !== 'han' && last !== 'kata') || text.scriptAt(end) !== last) {
       return true;
@@ -348,7 +371,86 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
     if (last === 'han' && NOUN_SUFFIX_RE.test(shadow.slice(end)) && text.scriptAt(text.next(end)) !== 'han') {
       return true;
     }
-    return findNext(end) !== null;
+    return canContinue(end);
+  };
+
+  /** Bottom-up memoized check whether the remainder of a Han run can be tiled by known 2+ kanji keys or a trailing suffix. */
+  const hanSegmentCache = new Map<number, boolean>();
+  const canSegmentHanFrom = (at: number, runEnd: number): boolean => {
+    if (at >= runEnd) {
+      return true;
+    }
+    if (hanSegmentCache.has(at)) {
+      return hanSegmentCache.get(at) === true;
+    }
+    for (let p = runEnd - 1; p >= at; p -= 1) {
+      if (!text.isBoundary(p) || hanSegmentCache.has(p)) {
+        continue;
+      }
+      if (
+        text.next(p) === runEnd &&
+        (NOUN_SUFFIX_RE.test(shadow.slice(p)) || TRAILING_HAN_VERB_RE.test(shadow.slice(p)))
+      ) {
+        hanSegmentCache.set(p, true);
+        continue;
+      }
+      let matched = false;
+      for (
+        let length = Math.min(MAX_KEY_LENGTH, shadow.length - p);
+        length >= runEnd - p + 1;
+        length -= 1
+      ) {
+        const end = p + length;
+        const key = shadow.slice(p, end);
+        if (
+          Object.hasOwn(lexicon.curated, key) &&
+          text.isBoundary(end) &&
+          !hasCustomIn(p, end) &&
+          !JA_KEY_GUARDS[key]?.solo &&
+          passesGuards(key, p, end) &&
+          scriptOf(text.before(end)) !== 'han'
+        ) {
+          matched = true;
+          break;
+        }
+      }
+      if (matched) {
+        hanSegmentCache.set(p, true);
+        continue;
+      }
+      for (let length = Math.min(MAX_KEY_LENGTH, runEnd - p); length >= 2; length -= 1) {
+        const end = p + length;
+        if (!text.isBoundary(end) || hasCustomIn(p, end)) {
+          continue;
+        }
+        const key = shadow.slice(p, end);
+        if (Array.from(key).length < 2) {
+          continue;
+        }
+        const before = shadow.slice(Math.max(0, p - GUARD_CONTEXT), p);
+        const after = shadow.slice(end);
+        const validCurated =
+          Object.hasOwn(lexicon.curated, key) &&
+          !JA_KEY_GUARDS[key]?.solo &&
+          passesGuards(key, p, end);
+        const validIndex =
+          !validCurated &&
+          Object.hasOwn(lexicon.index, key) &&
+          !HONORIFIC_RE.test(after) &&
+          !JA_INDEX_GUARDS[key]?.notAfter?.test(after) &&
+          !isParenthesizedWeekday(key, before, after);
+        if (!validCurated && !validIndex) {
+          continue;
+        }
+        const nextAt = validCurated ? Math.min(runEnd, repeatEnd(key, end)) : end;
+        if (nextAt >= runEnd || hanSegmentCache.get(nextAt) === true) {
+          matched = true;
+          break;
+        }
+      }
+      hanSegmentCache.set(p, matched);
+    }
+    return hanSegmentCache.get(at) === true;
   };
 
   const startsCleanly = (start: number): boolean => {
@@ -401,14 +503,21 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       (candidate, end) =>
         !(
           isNested &&
-          (JA_KEY_GUARDS[candidate]?.solo || (candidate.length === 1 && scriptOf(candidate) === 'han'))
+          (JA_KEY_GUARDS[candidate]?.solo ||
+            (Array.from(candidate).length === 1 && scriptOf(candidate) === 'han'))
         ) &&
         passesGuards(candidate, start, end) &&
         (JA_KEY_GUARDS[candidate]?.adverb ||
-          endsCleanly(repeatEnd(candidate, end), (at) =>
+          endsCleanly(repeatEnd(candidate, end), (at) => {
             // Both halves of a compound must be known words, and neither may be one that changes meaning inside it.
-            isNested || JA_KEY_GUARDS[candidate]?.solo ? null : curatedAt(at, true) ?? restOfRunAt(at)
-          ))
+            if (JA_KEY_GUARDS[candidate]?.solo) {
+              return false;
+            }
+            if (scriptOf(text.before(at)) === 'han') {
+              return canSegmentHanFrom(at, text.runEnd(at, 'han'));
+            }
+            return isNested ? false : (curatedAt(at, true) ?? restOfRunAt(at)) !== null;
+          }))
     );
     return key === null
       ? null
@@ -425,11 +534,12 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       : null;
   };
 
-  const indexAt = (start: number): Match | null => {
+  const indexAt = (start: number, isNested = false): Match | null => {
     const key = longest(lexicon.index, start, (candidate, end) => {
       const before = shadow.slice(Math.max(0, start - GUARD_CONTEXT), start);
       const after = shadow.slice(end);
       if (
+        (isNested && Array.from(candidate).length < 2) ||
         HONORIFIC_RE.test(after) ||
         JA_INDEX_GUARDS[candidate]?.notAfter?.test(after) ||
         isParenthesizedWeekday(candidate, before, after)
@@ -437,28 +547,40 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
         return false;
       }
       if (candidate.length === 1) {
-        return LONE_KANJI_AFTER.test(after) && endsCleanly(end, () => null);
+        return LONE_KANJI_AFTER.test(after) && endsCleanly(end, () => false);
       }
       const last = scriptOf(text.before(end));
       if (last === 'hira') {
         return HIRAGANA_KEY_TAIL_RE.test(after);
       }
-      return endsCleanly(end, (at) =>
-        candidate.length >= (last === 'kata' ? 3 : 2) ? restOfRunAt(at) : null
-      );
+      return endsCleanly(end, (at) => {
+        if (last === 'han' && Array.from(candidate).length >= 2) {
+          return canSegmentHanFrom(at, text.runEnd(at, 'han'));
+        }
+        return candidate.length >= (last === 'kata' ? 3 : 2) ? restOfRunAt(at) !== null : false;
+      });
     });
     return key === null
       ? null
       : { key, end: start + key.length, emojis: lexicon.index[key], isCurated: false };
   };
 
+  const isInHanCompound = (at: number): boolean =>
+    scriptOf(text.before(at)) === 'han' &&
+    !(tokens.at(-1)?.hit && JA_KEY_GUARDS[tokens.at(-1)!.hit!.key]?.adverb);
+
   const wordAt = (start: number): Match | null => {
     if (!startsCleanly(start)) {
       return null;
     }
+    const inCompound = isInHanCompound(start);
     // `超最高` and `鬼かわいい` read as the word itself, only louder.
-    const isPrefixed = /[超激鬼]/.test(text.charAt(start) ?? '');
-    return curatedAt(start) ?? (isPrefixed ? curatedAt(start + 1) : null) ?? indexAt(start);
+    const isPrefixed = !inCompound && /[超激鬼]/.test(text.charAt(start) ?? '');
+    return (
+      curatedAt(start, inCompound) ??
+      (isPrefixed ? curatedAt(start + 1) : null) ??
+      indexAt(start, inCompound)
+    );
   };
 
   /** A known word that begins inside hiragana, such as `えぐい` in `まじでえぐい`. */
@@ -555,11 +677,20 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
       const repeats = (coreEnd - at) / surface.length;
       // `ゲーム中`, `食べ歩き`, and `推し俳優` are single words; `新しい` before a noun is not.
       // Adverbs such as `結局` never swallow a following kanji compound (`結局天井交換`).
+      const isTrailingHanVerb =
+        scriptOf(text.before(coreEnd)) === 'han' &&
+        text.next(coreEnd) === text.runEnd(coreEnd, 'han') &&
+        TRAILING_HAN_VERB_RE.test(shadow.slice(coreEnd));
       if (
         text.scriptAt(coreEnd) === 'han' &&
         !/[いうくぐすつぬむるなたてで]$/.test(surface) &&
         !(JA_KEY_GUARDS[match.key]?.adverb && !(match.key === '一生' && shadow.startsWith('忘れ', coreEnd))) &&
-        !customAt(coreEnd) && !wordAtAfterKnown(coreEnd)
+        !customAt(coreEnd) &&
+        !isTrailingHanVerb &&
+        !wordAtAfterKnown(
+          coreEnd,
+          scriptOf(text.before(coreEnd)) === 'han' && !JA_KEY_GUARDS[match.key]?.adverb
+        )
       ) {
         coreEnd = openRunEnd(coreEnd, 'han');
       }
@@ -593,7 +724,8 @@ export function tokenizeJapanese(line: string, lexicon: JaLexicon): JaToken[] {
     return push('word', 'word', at, tailEnd(coreEnd, false));
   };
 
-  const wordAtAfterKnown = (at: number): boolean => (curatedAt(at) ?? indexAt(at)) !== null;
+  const wordAtAfterKnown = (at: number, isNested: boolean): boolean =>
+    (curatedAt(at, isNested) ?? indexAt(at, isNested)) !== null;
 
   const pushOne = (at: number): number => {
     const space = text.match(SPACE_RE, at);

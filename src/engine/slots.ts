@@ -33,6 +33,8 @@ export interface SlotCandidate {
   priority?: 'bypass' | 'pinned';
   stackTimes?: number;
   noClimaxStack?: boolean;
+  /** Inserted right before `。` rather than after the stop token. */
+  beforePeriod?: boolean;
 }
 
 export type MemeDict = Readonly<Record<string, readonly string[]>>;

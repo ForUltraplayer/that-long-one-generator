@@ -768,6 +768,8 @@ function insertAt(text: string, insertions: readonly (readonly [number, string])
   return out;
 }
 
+const VOICING_MARKS: ReadonlySet<string> = new Set(['\uFF9E', '\uFF9F', '\u3099', '\u309A']);
+
 function renderToken(
   token: TextToken,
   selected: readonly SlotCandidate[],
@@ -783,13 +785,21 @@ function renderToken(
 
   if (insertOnly) {
     const chars = Array.from(token.value);
+    const snapVoicing = (pos: number): number => {
+      let p = pos;
+      while (p < chars.length && VOICING_MARKS.has(chars[p])) {
+        p += 1;
+      }
+      return p;
+    };
     return insertAt(
       token.value,
       selected
+        .map((c) => ({ c, offset: snapVoicing(c.offset) }))
         // An emoji right after a dangling joiner would fuse with the character before it.
-        .filter((c) => chars[c.offset - 1] !== '\u200D')
-        .map((c) => [
-          c.offset,
+        .filter(({ offset }) => chars[offset - 1] !== '\u200D')
+        .map(({ c, offset }) => [
+          offset,
           c.stackTimes
             ? c.emoji.repeat(c.stackTimes)
             : applyStacking(c.emoji, stackEmojis && c.kind === 'word', Boolean(c.stackable), rand),
@@ -2093,7 +2103,21 @@ function transformLine(
       return false;
     }
 
+    const collidesBeforePeriod = (a: SlotCandidate, b: SlotCandidate): boolean => {
+      const [period, other] = a.beforePeriod ? [a, b] : b.beforePeriod ? [b, a] : [null, null];
+      if (!period || !other) {
+        return false;
+      }
+      return (
+        other.tokenIndex === period.tokenIndex - 1 &&
+        other.offset === Array.from(tokens[other.tokenIndex].value).length
+      );
+    };
+
     return !chosenList.some((u) => {
+      if (collidesBeforePeriod(u, c)) {
+        return true;
+      }
       if (u.kind === 'custom' && u.tokenIndex === c.tokenIndex && c.kind !== 'custom') {
         return true;
       }

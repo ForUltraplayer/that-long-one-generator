@@ -4,6 +4,7 @@ import jaEmojiIndexRaw from '../data/jaEmojiIndex.json';
 import {
   JA_DARK_THEMES,
   JA_FALLBACK_THEME,
+  JA_GENERIC_TIME_KEYS,
   JA_HYPE_STACK_KEYS,
   JA_LEXICON,
   JA_POSITIVE_KEYS,
@@ -174,6 +175,15 @@ const QUESTION_RE = /[?？❓⁉]/;
 const EXCLAMATION_RE = /[!！‼⁉❗]/;
 const ELLIPSIS_RE = /^(?:\.{2,}|…|・{2,}|。{2,})/;
 
+function periodOffset(value: string): number {
+  return Array.from(value).findIndex((ch) => ch === '。' || ch === '｡');
+}
+
+function periodExtra(value: string): Partial<SlotCandidate> {
+  const idx = periodOffset(value);
+  return idx >= 0 ? { offset: idx, beforePeriod: idx === 0 } : {};
+}
+
 /** Tokens that end an ojisan cue, moved to the punctuation right after it (`カナ？`). */
 function findCueTokens(tokens: readonly JaToken[]): ReadonlySet<number> {
   const line = tokens
@@ -265,7 +275,7 @@ function collectJapanese(
 
     if (token.kind === 'emoji') {
       sentenceWordHits += 1;
-      if (ti > 0 && tokens[ti - 1]?.kind !== 'space') {
+      if ((ti > 0 && tokens[ti - 1]?.kind !== 'space') || tokens[ti + 1]?.kind === 'stop') {
         existingEmojiSlots += 1;
         splitGraphemes(token.value)
           .filter(isEmojiGrapheme)
@@ -283,6 +293,7 @@ function collectJapanese(
       );
       if (insertedEmojis.length > 0) {
         sentenceWordHits = 0;
+        plainPeriodsSinceBeat = 0;
         existingEmojiSlots += 1;
         existingAttachedEmojis += insertedEmojis.length;
         insertedEmojis.forEach((emoji) => existingEmojiPositions.push({ pos: start, emoji }));
@@ -290,13 +301,26 @@ function collectJapanese(
       }
     }
 
+    const hasPrecedingEmojiOnStop =
+      token.kind === 'stop' &&
+      tokens[ti - 1]?.kind === 'emoji' &&
+      ((!QUESTION_RE.test(token.norm) && !EXCLAMATION_RE.test(token.norm)) ||
+        /^[。｡]/.test(token.value));
+    const followedByMarkedPeriod =
+      tokens[ti + 1]?.kind === 'stop' &&
+      /^[。｡]+$/.test(tokens[ti + 1].value) &&
+      tokens[ti + 2]?.kind === 'emoji' &&
+      token.slot === Array.from(token.value).length;
     if (
       tokens[ti + 1]?.kind === 'emoji' ||
       (tokens[ti + 1]?.kind === 'stop' &&
-        splitGraphemes(tokens[ti + 1].value).some((g) => isEmojiGrapheme(g) && !g.startsWith('⁉')))
+        splitGraphemes(tokens[ti + 1].value).some((g) => isEmojiGrapheme(g) && !g.startsWith('⁉'))) ||
+      hasPrecedingEmojiOnStop ||
+      followedByMarkedPeriod
     ) {
       if (token.kind === 'stop') {
         sentenceWordHits = 0;
+        plainPeriodsSinceBeat = 0;
       }
       return;
     }
@@ -306,9 +330,11 @@ function collectJapanese(
         token.kind === 'stop' && EXCLAMATION_RE.test(token.norm)
           ? (['😅', '💦'] as const)
           : JA_OJISAN_THEME.beats;
+      const beforeStopExtra = token.kind === 'stop' ? periodExtra(token.value) : {};
       push(cuePool[rhythm.interjections % cuePool.length], 96, 'punct', {
         priority: 'pinned',
         repeatCheckEmojis: [],
+        ...beforeStopExtra,
       });
       rhythm.interjections += 1;
       return;
@@ -349,6 +375,7 @@ function collectJapanese(
       sentenceWordHits = 0;
       const embeddedEmojis = splitGraphemes(token.value).filter(isEmojiGrapheme);
       if (embeddedEmojis.length > 0) {
+        plainPeriodsSinceBeat = 0;
         existingAttachedEmojis += embeddedEmojis.length;
         embeddedEmojis.forEach((emoji) => existingEmojiPositions.push({ pos: start, emoji }));
         return;
@@ -364,23 +391,44 @@ function collectJapanese(
               : pickOne(isShout ? ['⁉️', '😳'] : ['❓', '🤔'], rand),
           80,
           'punct',
-          { priority: questionSize === undefined ? undefined : 'pinned', repeatCheckEmojis: [] }
+          {
+            priority: questionSize === undefined ? undefined : 'pinned',
+            repeatCheckEmojis: [],
+            ...periodExtra(token.value),
+          }
         );
       } else if (EXCLAMATION_RE.test(token.norm)) {
         const calm = restrain(beats);
         const noDuplicateBang = calm.filter((emoji) => emoji !== '❗');
         const emoji = pickOne(noDuplicateBang.length > 0 ? noDuplicateBang : calm, rand);
-        push(emoji, 40, 'punct', { repeatCheckEmojis: splitGraphemes(emoji) });
+        push(emoji, 40, 'punct', {
+          repeatCheckEmojis: splitGraphemes(emoji),
+          ...periodExtra(token.value),
+        });
       } else if (isMild) {
         return;
       } else if (ELLIPSIS_RE.test(token.norm)) {
         push(pickOne(isApology ? ['💧', '🙏'] : ['💧', '🥀', '😶'], rand), 56, 'punct', {
           isOrnament: true,
           ornamentKey: 'ellipsis',
+          ...periodExtra(token.value),
         });
       } else if (isFinalLine && rhetoric !== null && ti === lastStopIndex) {
-        const emoji = pickOne(restrain(beats), rand);
-        push(emoji, 52, 'punct', { repeatCheckEmojis: splitGraphemes(emoji) });
+        const prevWordHasEndHit =
+          ti > 0 &&
+          candidates.some(
+            (c) =>
+              c.tokenIndex === ti - 1 &&
+              (c.kind === 'word' || c.kind === 'custom') &&
+              c.offset === Array.from(tokens[ti - 1].value).length
+          );
+        if (!prevWordHasEndHit) {
+          const emoji = pickOne(restrain(beats), rand);
+          push(emoji, 52, 'punct', {
+            repeatCheckEmojis: splitGraphemes(emoji),
+            ...periodExtra(token.value),
+          });
+        }
       } else if (!hadWords) {
         plainPeriodsSinceBeat += 1;
         if (plainPeriodsSinceBeat >= 3) {
@@ -389,8 +437,11 @@ function collectJapanese(
           push(emoji, 22, 'punct', {
             isOrnament: true,
             repeatCheckEmojis: splitGraphemes(emoji),
+            ...periodExtra(token.value),
           });
         }
+      } else {
+        plainPeriodsSinceBeat = 0;
       }
       return;
     }
@@ -434,7 +485,14 @@ function collectJapanese(
       // `無理無理無理` swells with its own repetition.
       const burst = style === 'mild' || repeats < 2 ? emoji : emoji.repeat(Math.min(3, repeats));
       sentenceWordHits += 1;
-      push(burst, !isCurated ? 64 : JA_WEAK_KEYS.has(key) ? 74 : 88, 'word', {
+      const score = !isCurated
+        ? 64
+        : JA_GENERIC_TIME_KEYS.has(key)
+          ? 52
+          : JA_WEAK_KEYS.has(key)
+            ? 74
+            : 88;
+      push(burst, score, 'word', {
         coreKey: repeats > 1 ? undefined : key,
         emojiPool: pool,
         stackable: JA_HYPE_STACK_KEYS.has(key),

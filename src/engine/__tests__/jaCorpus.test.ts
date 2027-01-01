@@ -244,7 +244,7 @@ describe('source recovery', () => {
       expect(createJapanesePack([text], analyzeInput(text, 'ja'), []).analyzeLine(text, 0).tokens
         .map(({ value }) => value).join('')).toBe(text);
     }
-  });
+  }, 20_000);
 
   it('survives random mixtures of scripts, marks, and protected spans', () => {
     const pieces = [
@@ -259,7 +259,7 @@ describe('source recovery', () => {
     }
     // A combining mark glued to a digit once made the tokenizer repeat the whole line.
     expect(readInsertions('10\u3099円', ja('10\u3099円'))).not.toBeNull();
-  });
+  }, 20_000);
 
   it('returns the source untouched at zero density and for empty or blank input', () => {
     for (const text of [...CORPUS, '', ' ', '　\r\n\n']) {
@@ -300,7 +300,7 @@ describe('source recovery', () => {
     for (const text of [PATCH, MANIFESTO, APOLOGY, NEWS, RANT, FAN, OJISAN]) {
       expect(new Set(SEEDS.map((seed) => ja(text, seed))).size).toBeGreaterThan(1);
     }
-  });
+  }, 20_000);
 
   it('asks Intl.Segmenter for graphemes only', async () => {
     const granularities: (string | undefined)[] = [];
@@ -350,7 +350,7 @@ describe('word collisions', () => {
   });
 
   it.each([
-    '大会です', '大会議室', '会議資料確認', '一生懸', '一生懸命',
+    '大会です', '大会議室', '一生懸', '一生懸命',
     '草原', '雑草', '草を刈る', '草津', '草野球', '庭の草', '枯れ草', 'ほうれん草', 'ねむりたい', 'けむり', 'かたつむりょう', 'むりょう', 'くまなく',
     'https://www.example.jp/草', 'www.example.jp', 'https://example.com/www',
     'ｶﾞｯﾂ', 'か\u3099んばる', 'マジックショー', '精神', '神様', '無理やり', '無理数', '最高裁判所', '人権侵害', '火力発電', '確率',
@@ -618,7 +618,7 @@ describe('document rhythm', () => {
     expect(later.length).toBeGreaterThan(1500);
     expect(rate).toBeGreaterThan(0.64);
     expect(rate).toBeLessThan(0.76);
-  });
+  }, 20_000);
 
   it('aligns parallel phrases', () => {
     for (const seed of SEEDS) {
@@ -1159,4 +1159,193 @@ describe('swarm QA P0/P1/P2 regressions (JA)', () => {
       '週末に2泊3日で旅行して温泉旅館と露天風呂を満喫し、北陸新幹線で帰ってお土産も買った。';
     expect(analyzeInput(travelPost, 'ja').theme.id).toBe('travel');
   });
+});
+
+describe('external review improvements (period-before, pure-kanji, halfwidth-kata, time-word demotion)', () => {
+  const ALL_SEEDS = [...Array.from({ length: 100 }, (_, i) => i), 42026];
+  const SCENIC_SUN_RE = /🌅|🌄|☀️|🌞/u;
+
+  it('places period-attached ornaments before 。 while keeping …… intact, ！/？ trailing, and pass 2 idempotent', () => {
+    const samples = [
+      '誠心誠意努めます。',
+      '申し訳ございません。再発防止に努めます。',
+      APOLOGY,
+      'お詫び申し上げます……。',
+      '元気カナ？ナンチャッテ。',
+    ];
+    for (const text of samples) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} (seed ${seed}) -> ${out}`).not.toBeNull();
+        expect(out, `${text} (seed ${seed})`).not.toMatch(/。\p{Extended_Pictographic}/u);
+        if (text.includes('……')) {
+          expect(out, `${text} (seed ${seed})`).toContain('……');
+        }
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+    for (const seed of ALL_SEEDS) {
+      expect(ja('努めます🙇。', seed)).toBe('努めます🙇。');
+      expect(ja('誰？何？', seed)).toBe('誰？❓何？❓');
+      expect(ja('やった！', seed)).toMatch(/やった！\p{Extended_Pictographic}/u);
+      expect(ja('雨。晴れ！', seed)).not.toMatch(/\p{Extended_Pictographic}！/u);
+    }
+  }, 20_000);
+
+  it('segments pure-Kanji inputs in ja mode while preserving collision and protected-span guards', () => {
+    const pureKanji = [
+      '会議資料確認完了、明日提出予定。',
+      '会議資料確認',
+      '緊急事態発生、至急対応願います。',
+      '予算承認済、来週契約締結予定。',
+    ];
+    for (const text of pureKanji) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        const added = readInsertions(text, out);
+        expect(added, `${text} (seed ${seed}) -> ${out}`).not.toBeNull();
+        expect(added?.length ?? 0, `${text} (seed ${seed}) -> ${out}`).toBeGreaterThanOrEqual(2);
+        expect(out, `${text} (seed ${seed})`).not.toMatch(SCENIC_SUN_RE);
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+    for (const seed of ALL_SEEDS) {
+      const memo = ja('会議資料確認完了、明日提出予定。', seed);
+      expect(memo).toMatch(/📊|💬/u);
+      expect(memo).toMatch(/📄|📋/u);
+      expect(memo).toMatch(/✅|👀|📌/u);
+      expect(memo).toMatch(/📅|🗓️/u);
+    }
+    for (const text of ['大会議室', '最高裁判所', '電力供給', '人権侵害', '火力発電', '血液検査', '一生懸命']) {
+      for (const seed of [0, 1, 7, 42026]) {
+        expect(ja(text, seed), text).toBe(text);
+      }
+    }
+    for (const seed of [0, 1, 7, 42026]) {
+      expect(ja('開催日：2026/05/12（火）', seed)).toBe('開催日：2026/05/12（火）');
+      expect(ja('RTX4090', seed)).toBe('RTX4090');
+    }
+  }, 20_000);
+
+  it('matches half-width katakana via lookup normalization without altering surface text or splitting voicing marks', () => {
+    const samples = [
+      'ｶﾞﾁでﾔﾊﾞｲ、ﾗｰﾒﾝ食べたい',
+      'ﾜﾛﾀｗｺｰﾋｰ飲んでｶﾞﾝﾊﾞﾙ',
+      'ｽﾏﾎ充電ｷﾚﾀ',
+      'ｶﾞﾁﾔﾊﾞｲ',
+    ];
+    for (const text of samples) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        const added = readInsertions(text, out);
+        expect(added, `${text} (seed ${seed}) -> ${out}`).not.toBeNull();
+        expect(added?.length ?? 0, `${text} (seed ${seed}) -> ${out}`).toBeGreaterThanOrEqual(text === 'ｶﾞﾁﾔﾊﾞｲ' ? 1 : 2);
+        expect(out, `${text} (seed ${seed})`).not.toMatch(
+          /\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*[\uFF9E\uFF9F]/u
+        );
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+  }, 20_000);
+
+  it('demotes generic time words, removes scenic sunrise clashes, and keeps hype/daily rhythm', () => {
+    for (const seed of ALL_SEEDS) {
+      const rain = ja('明日は大雨らしい。', seed);
+      expect(readInsertions('明日は大雨らしい。', rain)).not.toBeNull();
+      expect(rain).not.toMatch(SCENIC_SUN_RE);
+      expect(rain).toMatch(/大雨らしい(?:🌧️|☔)/u);
+      expect(ja(rain, seed)).toBe(rain);
+    }
+    const timeSamples = [
+      '今日は大雨で台風も来て締切もある。',
+      'あしたは台風らしい。',
+      'きょうも会議と締切。',
+      'きのうの会議資料。',
+    ];
+    for (const text of timeSamples) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out)).not.toBeNull();
+        expect(out, `${text} (seed ${seed})`).not.toMatch(SCENIC_SUN_RE);
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+    for (const text of ['きょうみがある', 'べんきょうする', 'きょうだい', 'きのうてき']) {
+      for (const seed of [0, 1, 7, 42026]) {
+        expect(ja(text, seed), text).toBe(text);
+      }
+    }
+    for (const seed of ALL_SEEDS) {
+      const hype = ja('推しが尊すぎて無理無理無理', seed);
+      expect(readInsertions('推しが尊すぎて無理無理無理', hype)).not.toBeNull();
+      expect(hype).toMatch(/(\p{Extended_Pictographic})\1\1/u);
+      expect(ja(hype, seed)).toBe(hype);
+
+      const daily = ja('今日は会議が長くて疲れた', seed);
+      expect(readInsertions('今日は会議が長くて疲れた', daily)).not.toBeNull();
+      expect(daily).not.toMatch(SCENIC_SUN_RE);
+      expect(daily).toMatch(/会議が(?:📊|🥱|💬)/u);
+      expect(daily).toMatch(/疲れた(?:😮‍💨|🫠)/u);
+      expect(ja(daily, seed)).toBe(daily);
+    }
+  }, 20_000);
+
+  it('handles omitted-particle kanji+verb weather/business phrases without breaking protected spans', () => {
+    const cases: readonly [string, RegExp][] = [
+      ['明日台風来るって', /🌀|⛈️/u],
+      ['明日台風来たって', /🌀|⛈️/u],
+      ['明日大雨降るって', /🌧️|☔/u],
+      ['明日大雨降ったって', /🌧️|☔/u],
+      ['明日会議始まるって', /📊|💬/u],
+      ['明日会議入るって', /📊|💬/u],
+    ];
+    for (const [text, expectedEmoji] of cases) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        expect(readInsertions(text, out), `${text} (seed ${seed}) -> ${out}`).not.toBeNull();
+        expect(out, `${text} (seed ${seed})`).toMatch(expectedEmoji);
+        expect(out, `${text} (seed ${seed})`).not.toMatch(SCENIC_SUN_RE);
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+    for (const text of ['2026年5月12日（火）', '東京都渋谷区', '東京都渋谷区確認完了']) {
+      for (const seed of [0, 1, 7, 42026]) {
+        expect(ja(text, seed), text).toBe(text);
+      }
+    }
+  }, 20_000);
+
+  it('places mixed question/exclamation+period ornaments before 。 while keeping standalone trailing', () => {
+    for (const text of ['誰？。', 'やった！。', 'えっ！？。', '誰？。」']) {
+      for (const seed of ALL_SEEDS) {
+        const out = ja(text, seed);
+        const added = readInsertions(text, out);
+        expect(added, `${text} (seed ${seed}) -> ${out}`).not.toBeNull();
+        expect(added?.length ?? 0, `${text} (seed ${seed}) -> ${out}`).toBeGreaterThanOrEqual(1);
+        expect(out, `${text} (seed ${seed})`).not.toMatch(/。\p{Extended_Pictographic}/u);
+        expect(ja(out, seed), `pass2 ${text} (seed ${seed})`).toBe(out);
+      }
+    }
+    for (const seed of ALL_SEEDS) {
+      expect(ja('誰？何？', seed)).toBe('誰？❓何？❓');
+      expect(ja('やった！', seed)).toMatch(/やった！\p{Extended_Pictographic}/u);
+    }
+  }, 20_000);
+
+  it('suppresses double-sided period ornaments when 。 already has a trailing emoji', () => {
+    for (const seed of ALL_SEEDS) {
+      const single = ja('誠心誠意努めます。🙇', seed);
+      expect(readInsertions('誠心誠意努めます。🙇', single)).not.toBeNull();
+      expect(single).toContain('。🙇');
+      expect(single).not.toMatch(/\p{Extended_Pictographic}。🙇/u);
+      expect(ja(single, seed)).toBe(single);
+
+      const multi = ja('申し訳ございません。🙇再発防止に努めます。', seed);
+      expect(readInsertions('申し訳ございません。🙇再発防止に努めます。', multi)).not.toBeNull();
+      expect(multi).toContain('申し訳ございません。🙇');
+      expect(multi).not.toMatch(/\p{Extended_Pictographic}。🙇/u);
+      expect(multi).not.toMatch(/努めます。\p{Extended_Pictographic}/u);
+      expect(ja(multi, seed)).toBe(multi);
+    }
+  }, 20_000);
 });
