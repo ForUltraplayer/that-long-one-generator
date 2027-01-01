@@ -1,0 +1,371 @@
+// @file src/engine/jaCollector.ts
+// @brief Japanese input analysis and slot candidates that only ever insert emojis, plugged into the shared slot selector.
+import jaEmojiIndexRaw from '../data/jaEmojiIndex.json';
+import {
+  JA_FALLBACK_THEME,
+  JA_HYPE_STACK_KEYS,
+  JA_LEXICON,
+  JA_THEMES,
+  JA_WEAK_KEYS,
+  LAUGHING_KEYS,
+} from '../data/jaMemePack';
+import {
+  APOLOGY_BANNED_EMOJIS,
+  JA_ALERT_KEYS,
+  JA_COMPLAINT_CUE_RE,
+  JA_GAME_CONTEXT_RE,
+  JA_OJISAN_CUES,
+  JA_OJISAN_THEME,
+  JA_RHETORIC_PROFILES,
+  JA_SPEC_FIGURE_RE,
+  JA_SPEC_STAT_RE,
+  JA_WORKPLACE_CUE_RE,
+  JA_WORKPLACE_LEXICON,
+  JA_WORKPLACE_THEME,
+} from '../data/jaRhetoricPack';
+import { maskAddresses } from './addresses';
+import { normalizeWidth, readDirection, tokenizeJapanese, type JaToken } from './japaneseMorph';
+import { countTextStats, isEmojiOnly } from './koreanMorph';
+import { pickOne } from './prng';
+import { isAtOrAfter, rankRhetoric, refKey, type DocumentRules } from './rhetoric';
+import {
+  extractCheckEmojis,
+  pickWeightedEmoji,
+  type LanguagePack,
+  type LineCandidates,
+  type LineOptions,
+  type MemeDict,
+  type SlotCandidate,
+} from './slots';
+import type { CustomRule, InputAnalysis, RhetoricProfile, StyleId, ThemeProfile } from './types';
+
+const JA_EMOJI_INDEX: MemeDict = jaEmojiIndexRaw;
+
+/** Per 10 visible kana or kanji. Kanji carry about two beats each, so the same gap reads denser than in Korean. */
+const DENSITY_AT_100: Readonly<Record<StyleId, number>> = {
+  madness: 2.6,
+  promo: 2,
+  hype: 2.3,
+  mild: 2.8,
+};
+
+const MAX_GAP_AT_100: Readonly<Record<StyleId, number>> = {
+  madness: 9,
+  promo: 13,
+  hype: 11,
+  mild: 999,
+};
+
+const PINNED_MIN_DENSITY = 50;
+const OJISAN_MIN_CUES = 2;
+const HYPE_MIN_CUES = 2;
+const EMPHATIC_RE = /^(?:頼む|お願い|ついに|マジ|まじ|ガチ|絶対|本当に|結局|今すぐ|二度と|一生|一切)/;
+
+const RULES: DocumentRules = {
+  // Japanese puts no space after a stop, so the next word never cancels it.
+  isSentenceEnd: (token, next) =>
+    token.type === 'punct' &&
+    (/[。！？!?…‼⁉❗❓｡]|・{2}/.test(token.value) || (/\./.test(token.value) && next?.type !== 'word')),
+  isInterjection: (token) => (token as JaToken).kind === 'laughter',
+  isEmphaticWord: (word) => EMPHATIC_RE.test(word),
+  question: /[?？❓⁉]/,
+  emphaticStop: /[!?！？‼⁉❗❓]/,
+  comma: /[、,，]/,
+  clauseBreak: /[、，,。｡！？!?…‼⁉❗❓.;:；：/／]/,
+  sentenceBreak: /[。｡！？!?…‼⁉❗❓.;:；：]/,
+  // A head needs a particle, as in `俺の推し、俺の嫁`; a bare repeated noun is just a list.
+  parallelHead: /[^ぁ-ゖ][のはがをにもと]$/,
+};
+
+function scoreSpec(text: string): number {
+  const stats = new Set(text.match(JA_SPEC_STAT_RE) ?? []).size;
+  const figures = [...text.matchAll(JA_SPEC_FIGURE_RE)].filter(
+    ([, stat, mark, number, unit]) => stat || mark || unit || !/^\d/.test(number)
+  ).length;
+  const separators = (text.match(/[、,/|・\n]/g) ?? []).length;
+  return Math.min(stats / 2, figures / 3, separators / 2);
+}
+
+function countCues(text: string, theme: ThemeProfile): number {
+  return theme.keywords.filter((keyword) => text.includes(keyword)).length;
+}
+
+/** Text as the cue patterns see it: widths folded and addresses blanked. */
+const toCueText = (text: string): string => normalizeWidth(maskAddresses(text));
+
+/** Lines of one paragraph share their ojisan cues; a blank line ends the paragraph. */
+function findOjisanLines(lines: readonly string[]): ReadonlySet<number> {
+  const found = new Set<number>();
+  let paragraph: number[] = [];
+  const close = (): void => {
+    const text = toCueText(paragraph.map((i) => lines[i]).join('\n'));
+    if (JA_OJISAN_CUES.filter((cue) => text.search(cue) >= 0).length >= OJISAN_MIN_CUES) {
+      paragraph.forEach((i) => found.add(i));
+    }
+    paragraph = [];
+  };
+  lines.forEach((line, i) => {
+    if (line.trim() === '') {
+      close();
+    } else {
+      paragraph.push(i);
+    }
+  });
+  close();
+  return found;
+}
+
+function detectJapaneseTheme(input: string, text: string): ThemeProfile {
+  if (findOjisanLines(input.split('\n')).size > 0) {
+    return JA_OJISAN_THEME;
+  }
+  if (JA_WORKPLACE_CUE_RE.test(text) && JA_COMPLAINT_CUE_RE.test(text)) {
+    return JA_WORKPLACE_THEME;
+  }
+  const [best] = JA_THEMES.map((theme) => ({ theme, cues: countCues(text, theme) })).sort(
+    (a, b) => b.cues - a.cues
+  );
+  return best.cues >= 2 || (best.cues === 1 && text.length < 60) ? best.theme : JA_FALLBACK_THEME;
+}
+
+/** Genre, theme, and style of a text converted as Japanese. Wording is never changed, so no promo or persona is inferred. */
+export function analyzeJapanese(input: string): InputAnalysis {
+  const text = toCueText(input);
+  const rhetoric: RhetoricProfile | null = rankRhetoric(text, JA_RHETORIC_PROFILES, scoreSpec(text));
+  const theme = rhetoric?.theme ?? detectJapaneseTheme(input, text);
+  return {
+    theme,
+    rhetoric: rhetoric?.id ?? null,
+    style: theme.id === 'fan' && countCues(text, theme) >= HYPE_MIN_CUES ? 'hype' : 'madness',
+    persona: '',
+    detectedLanguage: 'ja',
+  };
+}
+
+const QUESTION_RE = /[?？❓⁉]/;
+const EXCLAMATION_RE = /[!！‼⁉❗]/;
+const ELLIPSIS_RE = /^(?:\.{2,}|…|・{2,}|。{2,})/;
+
+/** Tokens that end an ojisan cue, moved to the punctuation right after it (`カナ？`). */
+function findCueTokens(tokens: readonly JaToken[]): ReadonlySet<number> {
+  const line = tokens
+    .map(({ kind, norm }) => (kind === 'url' ? ' '.repeat(norm.length) : norm))
+    .join('');
+  const ends = JA_OJISAN_CUES.flatMap((cue) =>
+    [...line.matchAll(cue)].map((match) => match.index + match[0].length)
+  );
+  let start = 0;
+  const spans = tokens.map(({ norm }) => {
+    const span = { start, end: start + norm.length };
+    start = span.end;
+    return span;
+  });
+  return new Set(
+    ends.map((end) => {
+      const ti = spans.findIndex((span) => span.start < end && end <= span.end);
+      return tokens[ti + 1]?.kind === 'stop' ? ti + 1 : ti;
+    })
+  );
+}
+
+function collectJapanese(
+  tokens: readonly JaToken[],
+  isOjisan: boolean,
+  opts: LineOptions,
+  rand: () => number
+): LineCandidates {
+  const { style, theme, plan, rhythm, rhetoric } = opts;
+  const isMild = style === 'mild';
+  const isApology = rhetoric === 'apology';
+  const isSpecLike = rhetoric === 'spec' || rhetoric === 'patch';
+  const isPinnable = opts.density >= PINNED_MIN_DENSITY;
+  const cueTokens = isOjisan ? findCueTokens(tokens) : new Set<number>();
+  // The theme covers the whole document, but 😅💦 belong to cue endings only.
+  const { beats } = theme === JA_OJISAN_THEME ? JA_FALLBACK_THEME : theme;
+  const candidates: SlotCandidate[] = [];
+  let position = 0;
+
+  const restrain = (emojis: readonly string[]): readonly string[] => {
+    const calm = isApology ? emojis.filter((emoji) => !APOLOGY_BANNED_EMOJIS.has(emoji)) : emojis;
+    return calm.length > 0 ? calm : beats;
+  };
+
+  tokens.forEach((token, ti) => {
+    const start = position;
+    position += token.weight;
+    if (token.kind === 'url') {
+      return;
+    }
+    const push = (
+      emoji: string,
+      score: number,
+      kind: SlotCandidate['kind'],
+      extra: Partial<SlotCandidate> = {}
+    ): void => {
+      candidates.push({
+        tokenIndex: ti,
+        syllablePos: start + token.weight,
+        offset: token.slot,
+        spanStart: 0,
+        spanEnd: token.slot,
+        emoji,
+        emojiCount: countTextStats(emoji).emojiCount,
+        score,
+        jitteredScore: 0,
+        kind,
+        isPunct: kind === 'punct',
+        repeatCheckEmojis: extractCheckEmojis(emoji, ''),
+        ...extra,
+      });
+    };
+
+    if (token.custom) {
+      push(token.custom.emoji, 100, 'custom', { repeatCheckEmojis: [] });
+      return;
+    }
+
+    if (cueTokens.has(ti)) {
+      push(JA_OJISAN_THEME.beats[rhythm.interjections % JA_OJISAN_THEME.beats.length], 96, 'punct', {
+        priority: 'pinned',
+        repeatCheckEmojis: [],
+      });
+      rhythm.interjections += 1;
+      return;
+    }
+
+    if (token.laughter) {
+      // One reaction however long the run is; the writer already did the laughing.
+      push(pickWeightedEmoji(restrain(token.laughter), rand), 94, 'punct', {
+        priority: 'pinned',
+        repeatCheckEmojis: [],
+      });
+      return;
+    }
+
+    if (token.number) {
+      const direction = isMild ? null : readDirection(tokens, ti);
+      if (direction) {
+        push(pickOne(direction === 'up' ? ['📈', '⬆️'] : ['📉', '⬇️'], rand), 93, 'number', {
+          priority: 'pinned',
+        });
+      } else if (isSpecLike && !isMild && token.number.unit !== '') {
+        const { unit, value } = token.number;
+        const isChance = /確率|会心率/.test(tokens.slice(Math.max(0, ti - 2), ti).map(({ norm }) => norm).join(''));
+        const emoji = /秒|分|ターン|^m?s$/.test(unit)
+          ? '⏱️'
+          : unit === '倍' ? '💥' : unit === '%' ? (isChance ? '🎲' : value >= 100 ? '💥' : '📊') : null;
+        if (emoji) {
+          push(emoji, 66, 'number');
+        }
+      }
+      return;
+    }
+
+    if (token.kind === 'stop') {
+      const questionSize = opts.questionSizes.get(refKey(opts.line, ti));
+      if (QUESTION_RE.test(token.norm)) {
+        const isShout = EXCLAMATION_RE.test(token.norm);
+        push(
+          isMild
+            ? '❓'
+            : questionSize !== undefined
+              ? '❓'.repeat(questionSize)
+              : pickOne(isShout ? ['⁉️', '😳'] : ['❓', '🤔'], rand),
+          80,
+          'punct',
+          { priority: questionSize === undefined ? undefined : 'pinned', repeatCheckEmojis: [] }
+        );
+      } else if (EXCLAMATION_RE.test(token.norm)) {
+        push(pickOne(restrain(beats), rand), 54, 'punct');
+      } else if (isMild) {
+        return;
+      } else if (ELLIPSIS_RE.test(token.norm)) {
+        push(pickOne(isApology ? ['💧', '🙏'] : ['💧', '🥀', '😶'], rand), 60, 'punct', {
+          isOrnament: true,
+          ornamentKey: 'ellipsis',
+        });
+      } else {
+        push(pickOne(beats, rand), rhetoric === null ? 44 : 52, 'punct');
+      }
+      return;
+    }
+
+    if (token.kind === 'punct' && /^[〜~]/.test(token.norm) && !isMild) {
+      // `10〜20` is a range, not a drawn-out ending.
+      if (tokens[ti + 1]?.kind !== 'number') {
+        push(pickOne(['✨', '🎶'], rand), 46, 'punct');
+      }
+      return;
+    }
+
+    if (token.hit) {
+      const { key, isCurated, repeats } = token.hit;
+      const pool = restrain(isCurated ? token.hit.emojis : token.hit.emojis.slice(0, 2));
+      if (LAUGHING_KEYS.has(key) && tokens[ti + 1]?.laughter) {
+        return;
+      }
+      const emoji = isCurated ? pickWeightedEmoji(pool, rand) : pickOne(pool, rand);
+      // `無理無理無理` swells with its own repetition.
+      const burst = style === 'mild' || repeats < 2 ? emoji : emoji.repeat(Math.min(3, repeats));
+      push(burst, !isCurated ? 64 : JA_WEAK_KEYS.has(key) ? 74 : 88, 'word', {
+        coreKey: repeats > 1 ? undefined : key,
+        emojiPool: pool,
+        stackable: JA_HYPE_STACK_KEYS.has(key),
+        priority: rhetoric === 'news' && JA_ALERT_KEYS.has(key) && isPinnable ? 'pinned' : undefined,
+      });
+    }
+  });
+
+  const isFinalLine = isAtOrAfter({ line: opts.line, token: tokens.length - 1 }, plan.finalStart);
+  return {
+    // The closing stop of a genre text repeats its motif, as in `🙇` or `📜` at the very end.
+    candidates: isFinalLine && rhetoric !== null && !isMild ? raiseClosing(candidates) : candidates,
+    totalSyllables: position,
+    hasAlert: false,
+  };
+}
+
+function raiseClosing(candidates: readonly SlotCandidate[]): SlotCandidate[] {
+  const last = candidates.filter((c) => c.kind === 'punct').at(-1);
+  return candidates.map((c) => (c === last ? { ...c, score: Math.max(c.score, 84) } : c));
+}
+
+/**
+ * Builds the Japanese side of the shared selector for one document.
+ */
+export function createJapanesePack(
+  lines: readonly string[],
+  { theme, rhetoric }: InputAnalysis,
+  customRules: readonly CustomRule[]
+): LanguagePack {
+  const isGame =
+    rhetoric === 'spec' || rhetoric === 'patch' || JA_GAME_CONTEXT_RE.test(toCueText(lines.join('\n')));
+  const lexicon = {
+    curated: {
+      ...JA_LEXICON,
+      ...(rhetoric ? JA_RHETORIC_PROFILES[rhetoric].lexicon : {}),
+      ...(theme === JA_WORKPLACE_THEME ? JA_WORKPLACE_LEXICON : {}),
+    },
+    index: JA_EMOJI_INDEX,
+    isGame,
+    // Japanese output is the source plus emojis, so a rule that would add letters is skipped, not deleted.
+    customRules: customRules
+      .map((rule) => ({ ...rule, emoji: rule.emoji.trim() }))
+      .filter(({ emoji }) => isEmojiOnly(emoji)),
+  };
+  const ojisanLines = theme === JA_OJISAN_THEME ? findOjisanLines(lines) : new Set<number>();
+  return {
+    rules: RULES,
+    densityAt100: DENSITY_AT_100,
+    maxGapAt100: MAX_GAP_AT_100,
+    insertOnly: true,
+    analyzeLine: (line, index) => {
+      const tokens = tokenizeJapanese(line, lexicon);
+      return {
+        tokens,
+        collect: (opts, rand) => collectJapanese(tokens, ojisanLines.has(index), opts, rand),
+      };
+    },
+    targetEnd: (word) => Array.from(word).length,
+  };
+}

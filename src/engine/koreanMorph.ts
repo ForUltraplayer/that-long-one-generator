@@ -3,12 +3,19 @@
  * @brief Hangul morphological utilities backed by es-hangul for tokenization, suffix stripping, inner matching, and metrics.
  */
 import { disassemble, hasBatchim } from 'es-hangul';
+import { findAddresses, maskAddresses, type TextSpan } from './addresses';
 
 export type TokenType = 'space' | 'punct' | 'word' | 'other';
 
 export interface TextToken {
   type: TokenType;
   value: string;
+  /** Length in pacing units when the tokenizer measured it; otherwise Hangul syllables are counted. */
+  weight?: number;
+  /** A whole URL or email. Nothing may be added to it or read out of it. */
+  isAddress?: boolean;
+  /** Part of a name such as `RTX4090` or an amount such as `5000円`, whose digits are not Korean numbers. */
+  isForeignNumber?: boolean;
 }
 
 export interface InnerMatch {
@@ -123,6 +130,16 @@ const MIN_TWO_SYL_STEM_SUFFIXES: ReadonlySet<string> = new Set([
 const TOKEN_RE =
   /(\s+)|([?!.,;:~'"“”‘’()[\]{}…·—–-]+)|((?:\d+(?:,\d{3})*(?:\.\d+)?(?:[가-힣A-Za-z0-9%]+)?|[가-힣A-Za-z0-9]+)(?!\uFE0F?\u20E3))|((?:[0-9#*]\uFE0F?\u20E3)+|[^\s?!.,;:~'"“”‘’()[\]{}…·—–\-가-힣A-Za-z0-9]+)/g;
 
+// Latin names with digits (`RTX4090`, `RTX-4090`) and numbers that carry a Japanese unit or a yen sign.
+const FOREIGN_NUMBER_RE =
+  /(?<![A-Za-z0-9]|[A-Za-z0-9][-_])[A-Za-z](?=[A-Za-z_-]*\d)[A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*|\d+(?:,\d{3})*(?:\.\d+)?(?:\p{Script=Han}+|[ァ-ヺー]+|[ぁ-ゖ]+|[ \u3000]+(?:円|秒|ミリ秒|倍|回|個|人|名|万|億|ポイント))|[¥￥][ \u3000]?\d+(?:,\d{3})*/gu;
+
+/** Names and amounts that stay in one piece whatever a custom rule matches, including `4090Ti` and `5000mAh`. */
+const WHOLE_NAME_RE = new RegExp(
+  `${FOREIGN_NUMBER_RE.source}|(?<![A-Za-z0-9])\\d+(?:[.,]\\d+)*[A-Za-z][A-Za-z0-9]*`,
+  'gu'
+);
+
 const EMOJI_GRAPHEME_RE = /\p{Extended_Pictographic}|\u20E3|\p{RI}/u;
 
 const GRAPHEME_SEGMENTER =
@@ -145,6 +162,17 @@ export function splitGraphemes(text: string): string[] {
  */
 export function isEmojiGrapheme(grapheme: string): boolean {
   return EMOJI_GRAPHEME_RE.test(grapheme);
+}
+
+const ONE_EMOJI_RE =
+  /^(?:\p{RI}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\p{EMod}]?(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{EMod}]?)*)$/u;
+
+/**
+ * True for one or more complete emojis and nothing else. Stricter than `isEmojiGrapheme`, because a stray
+ * joiner or skin tone would fuse with the text it is inserted into.
+ */
+export function isEmojiOnly(text: string): boolean {
+  return text.length > 0 && splitGraphemes(text).every((g) => ONE_EMOJI_RE.test(g));
 }
 
 /**
@@ -259,14 +287,54 @@ export function findInnerMatches(
  * Splits input text into ordered tokens while preserving whitespace, newlines, and punctuation verbatim.
  */
 export function tokenize(input: string): TextToken[] {
+  const addresses = findAddresses(input);
+  return [...addresses, { start: input.length, end: input.length }].flatMap(({ start, end }, i) => [
+    ...tokenizeText(input.slice(addresses[i - 1]?.end ?? 0, start)),
+    ...(end > start
+      ? [{ type: 'other', value: input.slice(start, end), isAddress: true } as const]
+      : []),
+  ]);
+}
+
+const toSpans = (text: string, pattern: RegExp): TextSpan[] =>
+  [...text.matchAll(pattern)].map(({ index, 0: found }) => ({
+    start: index,
+    end: index + found.length,
+  }));
+
+export function findWholeNames(line: string): TextSpan[] {
+  return toSpans(maskAddresses(line), WHOLE_NAME_RE);
+}
+
+/** True when a cut at `at` would split a run of letters or digits, or a number at its point or comma. */
+export function cutsWord(text: string, at: number): boolean {
+  return (
+    /^(?:[A-Za-z]{2}|[0-9]{2})$/.test(text.slice(Math.max(0, at - 1), at + 1)) ||
+    /^\d[.,]\d$/.test(text.slice(Math.max(0, at - 1), at + 2)) ||
+    /^\d[.,]\d$/.test(text.slice(Math.max(0, at - 2), at + 1))
+  );
+}
+
+function tokenizeText(input: string): TextToken[] {
   const tokens: TextToken[] = [];
+  const foreign = toSpans(input, FOREIGN_NUMBER_RE);
+  let nextForeign = 0;
   for (const match of input.matchAll(TOKEN_RE)) {
     if (match[1] !== undefined) {
       tokens.push({ type: 'space', value: match[1] });
     } else if (match[2] !== undefined) {
       tokens.push({ type: 'punct', value: match[2] });
     } else if (match[3] !== undefined) {
-      tokens.push({ type: 'word', value: match[3] });
+      const start = match.index;
+      const end = start + match[3].length;
+      while (foreign[nextForeign] && foreign[nextForeign].end <= start) {
+        nextForeign += 1;
+      }
+      tokens.push(
+        foreign[nextForeign] && foreign[nextForeign].start < end
+          ? { type: 'word', value: match[3], isForeignNumber: true }
+          : { type: 'word', value: match[3] }
+      );
     } else if (match[4] !== undefined) {
       tokens.push({ type: 'other', value: match[4] });
     }
@@ -278,6 +346,9 @@ export function tokenize(input: string): TextToken[] {
  * Syllable weight of a token: Hangul syllables for words (at least 1), 0 for everything else.
  */
 export function tokenSyllables(token: TextToken): number {
+  if (token.weight !== undefined) {
+    return token.weight;
+  }
   return token.type === 'word' ? (token.value.match(/[가-힣]/g) ?? []).length || 1 : 0;
 }
 

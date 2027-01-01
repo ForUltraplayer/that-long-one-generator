@@ -51,7 +51,11 @@
 @layer tokens {
   :root {
     --font-sans: 'Pretendard Variable', 'Pretendard', 'Apple SD Gothic Neo',
-      'Malgun Gothic', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      'Malgun Gothic', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', 'Segoe UI', system-ui,
+      -apple-system, sans-serif;
+    /* Korean fonts also carry kanji, so Japanese text must meet a Japanese font first. */
+    --font-sans-ja: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', 'Meiryo', 'Pretendard Variable',
+      'Pretendard', 'Malgun Gothic', 'Segoe UI', system-ui, -apple-system, sans-serif;
 
     /* 3 strict body scale steps below H1 brand wordmark */
     --text-heading: 1.0625rem;
@@ -156,6 +160,14 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  [lang='ko'] {
+    font-family: var(--font-sans);
+  }
+
+  [lang='ja'] {
+    font-family: var(--font-sans-ja);
+  }
+
   body {
     min-block-size: 100dvh;
     display: flex;
@@ -205,6 +217,41 @@
     letter-spacing: -0.03em;
     line-height: 1.1;
     color: var(--ink);
+  }
+
+  .header-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .language-toggle {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-canvas);
+
+    & button {
+      min-block-size: 38px;
+      padding-inline: 0.4rem;
+      border-radius: calc(var(--radius-sm) - 1px);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--ink-muted);
+
+      &:hover {
+        color: var(--ink);
+      }
+
+      &[aria-pressed='true'] {
+        background-color: var(--bg-surface);
+        color: var(--accent-ink);
+        font-weight: 700;
+        box-shadow: inset 0 0 0 1px var(--border-strong);
+      }
+    }
   }
 
   .icon-btn {
@@ -417,7 +464,7 @@
     min-block-size: 11lh;
 
     &:empty::before {
-      content: '변환 결과가 여기에 표시됩니다';
+      content: attr(data-placeholder);
       color: var(--ink-muted);
     }
   }
@@ -632,6 +679,22 @@
     #source-input,
     .output-surface {
       min-block-size: 8lh;
+    }
+  }
+
+  /* The Korean brand name, the language toggle, and the theme button share one header row. */
+  @media (max-width: 480px) {
+    .header-inner {
+      gap: 0.5rem;
+    }
+
+    .brand-title {
+      font-size: clamp(1rem, 5.1vw, 1.25rem);
+      word-break: keep-all;
+    }
+
+    .language-toggle button {
+      padding-inline: 0.3rem;
     }
   }
 

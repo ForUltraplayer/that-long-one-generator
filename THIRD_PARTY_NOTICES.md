@@ -44,7 +44,7 @@ SOFTWARE.
 
 - Version: 18.0.0
 - Source: https://github.com/milesj/emojibase
-- Usage: Used at build time (`scripts/build-ko-index.mjs`) to generate the offline Korean keyword-to-emoji index (`src/data/koEmojiIndex.json`) bundled in the client application.
+- Usage: Used at build time (`scripts/build-ko-index.mjs`, `scripts/build-ja-index.mjs`) to generate the offline Korean and Japanese keyword-to-emoji indices (`src/data/koEmojiIndex.json`, `src/data/jaEmojiIndex.json`) bundled in the client application.
 - License: MIT
 
 MIT License
@@ -74,7 +74,7 @@ SOFTWARE.
 ## 3. Unicode Emoji & CLDR Data
 
 - Source: Unicode Consortium (https://www.unicode.org/license.txt)
-- Usage: `src/data/koEmojiIndex.json` is derived from `emojibase-data` (18.0.0), which compiles Unicode Emoji (v18) and CLDR (v49) localized annotation datasets (Emoji 16+ entries are filtered out during index generation).
+- Usage: `src/data/koEmojiIndex.json` and `src/data/jaEmojiIndex.json` are derived from `emojibase-data` (18.0.0), which compiles Unicode Emoji (v18) and CLDR (49 beta 1) localized annotation datasets (Emoji 16+ entries are filtered out during index generation).
 - License: Unicode License v3 (Unicode-3.0)
 
 UNICODE LICENSE V3

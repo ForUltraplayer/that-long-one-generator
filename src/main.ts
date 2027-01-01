@@ -3,9 +3,11 @@
  * @brief Application entry point wiring the zero-config auto-mode meme engine, studio UI, and local custom-rule storage.
  */
 import './styles/main.css';
+import { isEmojiOnly } from './engine/koreanMorph';
 import { createRandomSeed } from './engine/prng';
 import { transformText } from './engine/transformer';
-import type { CustomRule } from './engine/types';
+import type { CustomRule, Language } from './engine/types';
+import { initLanguageToggle, loadLanguage, UI_COPY } from './ui/i18n';
 import {
   clearLegacyLlmConfig,
   loadCustomRules,
@@ -21,6 +23,7 @@ function getEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+const languageToggle = getEl<HTMLDivElement>('language-toggle');
 const themeToggle = getEl<HTMLButtonElement>('theme-toggle');
 const sourceInput = getEl<HTMLTextAreaElement>('source-input');
 const resultOutput = getEl<HTMLDivElement>('result-output');
@@ -37,10 +40,12 @@ const customRuleList = getEl<HTMLUListElement>('custom-rule-list');
 const liveAnnouncer = getEl<HTMLDivElement>('live-announcer');
 
 const state: {
+  language: Language;
   seed: number;
   customRules: CustomRule[];
   currentOutput: string;
 } = {
+  language: loadLanguage(),
   seed: 42026,
   customRules: loadCustomRules(),
   currentOutput: '',
@@ -55,25 +60,29 @@ function announce(message: string): void {
   }, 20);
 }
 
-function updateStats(charCount: number, emojiCount: number): void {
-  outputStats.textContent = `${charCount}자 · 이모지 ${emojiCount}개`;
-}
-
 function renderOutput(): void {
   const result = transformText(sourceInput.value, {
+    language: state.language,
     seed: state.seed,
     customRules: state.customRules,
   });
 
   state.currentOutput = result.text;
+  // `lang` picks Korean or Japanese glyph shapes for the same kanji.
+  sourceInput.lang = state.language;
+  resultOutput.lang = result.stats.detectedLanguage;
   resultOutput.textContent = result.text;
-  updateStats(result.stats.charCount, result.stats.emojiCount);
+  outputStats.textContent = UI_COPY[state.language].stats(
+    result.stats.charCount,
+    result.stats.emojiCount
+  );
 }
 
 function renderCustomRules(): void {
+  const copy = UI_COPY[state.language];
   customRuleList.textContent = '';
   dictCount.textContent =
-    state.customRules.length > 0 ? `${state.customRules.length}개` : '';
+    state.customRules.length > 0 ? copy.ruleCount(state.customRules.length) : '';
   customRuleEmpty.hidden = state.customRules.length > 0;
 
   state.customRules.forEach((rule) => {
@@ -87,13 +96,13 @@ function renderCustomRules(): void {
     delBtn.type = 'button';
     delBtn.className = 'rule-delete-btn';
     delBtn.textContent = '×';
-    delBtn.setAttribute('aria-label', `${rule.keyword} 규칙 삭제`);
+    delBtn.setAttribute('aria-label', copy.deleteRule(rule.keyword));
     delBtn.addEventListener('click', () => {
       state.customRules = state.customRules.filter((item) => item.id !== rule.id);
       saveCustomRules(state.customRules);
       renderCustomRules();
       renderOutput();
-      announce(`${rule.keyword} 규칙을 삭제했습니다.`);
+      announce(copy.ruleDeleted(rule.keyword));
     });
 
     li.append(label, delBtn);
@@ -133,18 +142,19 @@ async function copyResult(): Promise<void> {
     temp.remove();
   }
 
+  const copy = UI_COPY[state.language];
   if (copied) {
-    copyBtn.textContent = '복사됨';
-    announce('변환 결과를 복사했습니다.');
+    copyBtn.textContent = copy.copied;
+    announce(copy.copyDone);
     if (copyResetTimer !== null) {
       window.clearTimeout(copyResetTimer);
     }
     copyResetTimer = window.setTimeout(() => {
-      copyBtn.textContent = '복사';
+      copyBtn.textContent = UI_COPY[state.language].copy;
       copyResetTimer = null;
     }, 1800);
   } else {
-    announce('복사에 실패했습니다. 결과 영역에서 직접 선택해 복사하세요.');
+    announce(copy.copyFailed);
   }
 }
 
@@ -164,11 +174,16 @@ clearBtn.addEventListener('click', () => {
 rerollBtn.addEventListener('click', () => {
   state.seed = createRandomSeed();
   renderOutput();
-  announce('새 조합으로 다시 섞었습니다.');
+  announce(UI_COPY[state.language].rerolled);
 });
 
 copyBtn.addEventListener('click', () => {
   void copyResult();
+});
+
+// An input with a custom error blocks every submit until the error is cleared.
+ruleEmojiInput.addEventListener('input', () => {
+  ruleEmojiInput.setCustomValidity('');
 });
 
 customRuleForm.addEventListener('submit', (event) => {
@@ -176,6 +191,11 @@ customRuleForm.addEventListener('submit', (event) => {
   const keyword = ruleKeywordInput.value.trim();
   const emoji = ruleEmojiInput.value.trim();
   if (!keyword || !emoji) {
+    return;
+  }
+  if (!isEmojiOnly(emoji)) {
+    ruleEmojiInput.setCustomValidity(UI_COPY[state.language].emojiOnly);
+    ruleEmojiInput.reportValidity();
     return;
   }
 
@@ -199,8 +219,14 @@ customRuleForm.addEventListener('submit', (event) => {
   ruleKeywordInput.focus();
   renderCustomRules();
   renderOutput();
-  announce(`${keyword} 규칙을 추가했습니다.`);
+  announce(UI_COPY[state.language].ruleAdded(keyword));
 });
 
-renderCustomRules();
-renderOutput();
+initLanguageToggle(languageToggle, state.language, (language) => {
+  state.language = language;
+  // The last announcement and the last hint were in the other language.
+  liveAnnouncer.textContent = '';
+  ruleEmojiInput.setCustomValidity('');
+  renderCustomRules();
+  renderOutput();
+});

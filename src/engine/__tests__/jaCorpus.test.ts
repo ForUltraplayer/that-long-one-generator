@@ -1,0 +1,810 @@
+// @file src/engine/__tests__/jaCorpus.test.ts
+// @brief Synthetic Japanese and mixed-script corpus: collisions, numbers, genres, pacing, custom rules, and exact source recovery.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { JA_KEY_GUARDS, JA_LEXICON } from '../../data/jaMemePack';
+import { JA_RHETORIC_PROFILES, JA_WORKPLACE_LEXICON } from '../../data/jaRhetoricPack';
+import jaEmojiIndex from '../../data/jaEmojiIndex.json';
+import koEmojiIndex from '../../data/koEmojiIndex.json';
+import { createJapanesePack } from '../jaCollector';
+import { countTextStats, isEmojiGrapheme, isEmojiOnly, splitGraphemes, tokenize } from '../koreanMorph';
+import { detectLanguage } from '../language';
+import { createPrng, pickOne } from '../prng';
+import { planDocument } from '../rhetoric';
+import { analyzeInput, transformText } from '../transformer';
+import type { CustomRule, TransformOptions } from '../types';
+import { KO_GOLDEN_INPUTS } from './koGoldenInputs';
+
+const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
+const STYLES = ['auto', 'madness', 'promo', 'hype', 'mild'] as const;
+const LAUGHS = ['🤣', '😂', '💀', '😄'];
+
+const ja = (text: string, seed = 1, options: TransformOptions = {}): string =>
+  transformText(text, { language: 'ja', seed, ...options }).text;
+const rule = (keyword: string, emoji: string): CustomRule => ({ id: keyword, keyword, emoji });
+
+/**
+ * Walks the output against the source and returns what the engine added, or null when a source character
+ * was changed, dropped, or reordered. Emojis the writer typed are source characters like any other,
+ * so they must come back in place; only extra emojis count as insertions.
+ */
+function readInsertions(source: string, output: string): string[] | null {
+  const src = splitGraphemes(source);
+  // Every way to read the output so far: source position mapped to the insertions that reading needs.
+  const end = splitGraphemes(output).reduce((readings, g) => {
+    const next = new Map<number, string[]>();
+    for (const [at, added] of readings) {
+      if (g === src[at]) {
+        next.set(at + 1, added);
+      }
+      if (isEmojiGrapheme(g) && !next.has(at)) {
+        next.set(at, [...added, g]);
+      }
+    }
+    return next;
+  }, new Map<number, string[]>([[0, []]]));
+  return end.get(src.length) ?? null;
+}
+
+function insertionsOf(text: string, seed = 1, options: TransformOptions = {}): string[] {
+  const output = ja(text, seed, options);
+  const added = readInsertions(text, output);
+  expect(added, `${JSON.stringify(text)} -> ${JSON.stringify(output)}`).not.toBeNull();
+  return added ?? [];
+}
+
+const PATCH =
+  '上方修正！炎の剣の火力が120%から150%に、クールタイムは12秒から9秒に。ナーフじゃなくてバフだった。';
+const MANIFESTO =
+  '本日をもって、推しカプ論争から引退します。発言は撤回しません。今後一切、レスバには参加しないと宣言します。';
+const APOLOGY =
+  'この度は長時間のメンテナンスでご迷惑をおかけし、お詫び申し上げます。再発防止に努め、補填として石を配布いたします。';
+const NEWS = '【悲報】推し、また限定ガチャ。財布の残高、衝撃の三桁。推しよ、ガチで無理www';
+const RANT =
+  '月曜の朝から会議。定時って何？有給を申請したら上司の顔がえぐい。もう一回聞く、定時って何？帰りたい。草';
+const SPEC =
+  '新キャラの性能：HP4700、防御力329、攻撃力1200、射程5、クールタイム10秒→8秒、会心率35%。';
+const FAN =
+  '推しの新ビジュが尊すぎて無理。語彙力が溶けた。供給過多で情緒が終わってる。推ししか勝たん！！';
+const OJISAN =
+  'ユミチャン、今日はお仕事お疲れ様だネ！オジサンは今からラーメン食べるヨ！今度一緒にどうカナ？ナンチャッテ';
+
+/** The 35 fixtures of the first design review, in order. */
+const REVIEW_FIXTURES = [
+  '会議です', '大会です', '大会議室', '一生忘れない', '一生懸', '一生懸命',
+  '草', '笑ったwww', '最高ｗｗｗ', '草原', '雑草', '草を刈る', 'https://www.example.jp/草',
+  'コーヒーを飲む', '食べる', 'ゲーム中', 'ｶﾞｯﾂ', 'か\u3099んばる',
+  '雨。晴れ！', '誰？何？', '「えっ！？」', '待って…まだ、だよ〜',
+  '1秒→500ミリ秒', '+5秒→+5秒', '1万→9000', '1️⃣→2️⃣', '+5%', '10→8秒', '500 ミリ秒 ⇒ 800 ミリ秒', '-10秒➡️-20秒',
+  '회의ㅋㅋ 会議です', 'GPU性能が最高', '👩🏽‍💻🇯🇵1️⃣最高', '朝\r\n\r\n夜　です',
+  // The 35th is `草` with a custom rule; see the custom rule tests.
+  '草',
+];
+const PROSE = [
+  '昨日の夜、友達とラーメンを食べに行ったんだけど、店の前に猫がいてめちゃくちゃかわいかった。結局30分くらい遊んでしまった。',
+  '最高裁判所は本日、一審判決を支持する判断を示した。電力供給と人権侵害の問題も議論された。',
+  'ﾔﾊﾞｲ！１０％ＯＦＦ、残り５００円…（泣）\n\n　全角スペースと\tタブ。𠮷野家で牛丼を食べた👍🏽',
+  '(´・ω・`) 例: foo.ts、v2.3.1、mail@example.com、https://example.com/a?b=草。',
+];
+const CORPUS = [...REVIEW_FIXTURES, PATCH, MANIFESTO, APOLOGY, NEWS, RANT, SPEC, FAN, OJISAN, ...PROSE];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+describe('language routing', () => {
+  it.each([
+    ['美 대통령, 中 반도체', 'ko'],
+    ['회의ㅋㅋ 会議です', 'ko'],
+    ['오늘 ラーメン 먹고 推しが最高라고 외쳤다', 'ko'],
+    ['오늘 점심 진짜 맛있었다!', 'ko'],
+    ['今日は本当に最高だった', 'ja'],
+    ['친구が最高だったと言ってた', 'ja'],
+    ['ｶﾞｯﾂ', 'ja'],
+    ['会議', 'ja'],
+    ['会議資料確認', 'ja'],
+    ['GPU 12 + 3', 'ko'],
+    ['A・B', 'ko'],
+    ['', 'ko'],
+  ])('auto reads %j as %s', (text, language) => {
+    expect(detectLanguage(text)).toBe(language);
+    expect(analyzeInput(text).detectedLanguage).toBe(language);
+    expect(transformText(text).stats.detectedLanguage).toBe(language);
+  });
+
+  it('follows an explicit language whatever the script says, and auto equals the detected one', () => {
+    for (const text of ['会議資料確認', '회의ㅋㅋ 会議です', '今日は本当に最高だった', '오늘 점심 진짜 맛있었다!']) {
+      for (const language of ['ko', 'ja'] as const) {
+        expect(transformText(text, { language }).stats.detectedLanguage).toBe(language);
+      }
+      expect(transformText(text, { seed: 7 })).toEqual(
+        transformText(text, { seed: 7, language: detectLanguage(text) })
+      );
+    }
+  });
+
+  it('gives Korean texts the same result with the explicit Korean mode', () => {
+    for (const text of KO_GOLDEN_INPUTS) {
+      expect(transformText(text, { seed: 19, language: 'ko' })).toEqual(transformText(text, { seed: 19 }));
+    }
+  });
+});
+
+describe('mixed scripts inside one mode', () => {
+  it.each([
+    ['오늘 ラーメン 먹고 GPU 업글', ['ラーメン', 'GPU']],
+    ['오늘 ラーメン 먹고 推しが最高라고 외쳤다', ['ラーメン', '推しが最高']],
+    ['회의ㅋㅋ 会議です', ['会議です']],
+  ])('Korean mode keeps foreign words whole: %s', (text, spans) => {
+    for (const seed of SEEDS) {
+      const { text: output, stats } = transformText(text, { language: 'ko', seed });
+      expect(stats.detectedLanguage).toBe('ko');
+      expect(stats.emojiCount).toBeGreaterThan(0);
+      spans.forEach((span) => expect(output).toContain(span));
+      expect(readInsertions(text, output), output).not.toBeNull();
+    }
+  });
+
+  it.each([
+    ['GPU性能が最高', ['GPU', '性能が', '最高'], /最高(?:👑|🙌)/u],
+    ['회의ㅋㅋ 会議です', ['회의ㅋㅋ', '会議です'], /会議です(?:📊|💬)/u],
+    ['친구랑 ラーメンを食べた', ['친구랑', 'ラーメン'], /ラーメンを食べた🍜/u],
+    ['TypeScriptで仕事、진짜 最高', ['TypeScript', '진짜'], /最高(?:👑|🙌)/u],
+  ])('Japanese mode keeps foreign words whole: %s', (text, spans, reaction) => {
+    for (const seed of SEEDS) {
+      insertionsOf(text, seed);
+      const output = ja(text, seed);
+      spans.forEach((span) => expect(output).toContain(span));
+      expect(output).toMatch(reaction);
+    }
+  });
+});
+
+describe('names, amounts, and addresses', () => {
+  it.each([
+    ['오늘 RTX4090 会議です', 'RTX4090 会議です'],
+    ['오늘 RTX-4090 샀다', 'RTX-4090'],
+    ['오늘 foo2@example.com 입니다', 'foo2@example.com'],
+    ['오늘 日本語 5000円 한정 특가 할인', '日本語 5000円'],
+    ['오늘 5000 円 한정 특가 할인', '5000 円'],
+    ['오늘 ¥5000 한정 특가 할인', '¥5000'],
+    ['https://example.kr/a(b)?x=1&id=3번 이거 뭐야?', 'https://example.kr/a(b)?x=1&id=3번'],
+  ])('Korean mode keeps them whole: %s', (text, span) => {
+    for (const style of STYLES) {
+      for (const seed of SEEDS) {
+        expect(transformText(text, { language: 'ko', style, seed }).text).toContain(span);
+      }
+    }
+  });
+
+  it('still rewrites ordinary Korean numbers', () => {
+    const ko = (text: string): string => transformText(text, { language: 'ko', seed: 1 }).text;
+    expect(ko('오늘 RTX4090 한정 특가 5000원')).toContain('⚠️ ５０００원 ⚠️');
+    expect(ko('초1회 3회 했다')).toContain('초1️⃣회');
+    expect(ko('보조배터리 10000mAh 한정 특가 할인')).toContain('⚠️ １００００ ⚠️mAh');
+    expect(tokenize('RTX4090 5000円 a@b.kr').map(({ value }) => value).join('')).toBe('RTX4090 5000円 a@b.kr');
+  });
+
+  it.each(['会議です www_test', '会議です www-dev', '会議です www.test', '会議です my-www', '会議です _www_'])(
+    'Japanese mode does not laugh inside a name: %s',
+    (text) => {
+      for (const seed of SEEDS) {
+        expect(ja(text, seed)).toMatch(new RegExp(`会議です(?:📊|💬) ${text.split(' ')[1]}$`, 'u'));
+      }
+    }
+  );
+
+  it.each([
+    'https://example.org/a(b)?x=1', 'https://example.org/a_(b(c))?x=1&y=?z', 'www!tag@example.jp', 'a.b+c@example.co.jp',
+    'example.com:8080/www', 'https://example.org/オジサン', 'https://example.org/最高!www',
+  ])('Japanese mode leaves an address untouched: %s', (address) => {
+    for (const style of STYLES) {
+      for (const seed of SEEDS) {
+        expect(ja(address, seed, { style, customRules: [rule('a', '🦊'), rule('最高', '🐻')] })).toBe(address);
+      }
+    }
+  });
+
+  it('ends an address at the sentence around it', () => {
+    for (const seed of SEEDS) {
+      expect(ja('（https://example.org/a）最高', seed)).toMatch(/^（https:\/\/example\.org\/a）最高(?:👑|🙌)$/u);
+      expect(ja('(https://example.org/a)最高', seed)).toMatch(/^\(https:\/\/example\.org\/a\)最高(?:👑|🙌)$/u);
+      expect(ja('https://example.org/a！最高', seed)).toMatch(/最高(?:👑|🙌)$/u);
+      expect(ja('え？!tag@example.jp', seed)).toContain('!tag@example.jp');
+    }
+  });
+
+  it('does not count words inside an address as cues', () => {
+    const text = 'https://example.org/オジサン カナ？';
+    expect(analyzeInput(text, 'ja').theme.id).not.toBe('ojisan');
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).not.toMatch(/😅|💦|❗/u);
+    }
+    expect(analyzeInput('https://example.org/速報/悲報/推し/尊い', 'ja')).toMatchObject({ rhetoric: null, theme: { id: 'fallback' } });
+    // A line that is only an address does not split the paragraph around it.
+    expect(analyzeInput('元気カナ？\nhttps://example.org\nナンチャッテ', 'ja').theme.id).toBe('ojisan');
+  });
+});
+
+describe('source recovery', () => {
+  it('has the 35 review fixtures', () => {
+    expect(REVIEW_FIXTURES).toHaveLength(35);
+  });
+
+  it('only ever inserts emojis, in every style and at every density', () => {
+    for (const text of CORPUS) {
+      for (const style of STYLES) {
+        for (const seed of SEEDS.slice(0, 10)) {
+          insertionsOf(text, seed, { style });
+        }
+        for (const density of [1, 30, 50, 75]) {
+          insertionsOf(text, 3, { style, density });
+        }
+      }
+      expect(createJapanesePack([text], analyzeInput(text, 'ja'), []).analyzeLine(text, 0).tokens
+        .map(({ value }) => value).join('')).toBe(text);
+    }
+  });
+
+  it('survives random mixtures of scripts, marks, and protected spans', () => {
+    const pieces = [
+      ...'推し 尊い 無理 会議 草 www ｗ 大 神 最高 が を に から すぎて 飲む コーヒー ガチ ック １０ 10 秒 % → ➡️ + - 1️⃣ 👩🏽‍💻 🇯🇵 ❗️ ！ ？ 。 、 … 〜 ー 「 」 （泣） カナ ネ ｶﾞ 𠮷 회의 ㅋㅋ HP4700 https://a.jp/草 888'.split(' '),
+      '\n', '\r', ' ', '　', '\u200D', '\uFE0F', '\u3099', 'か\u3099', 'e\u0301',
+    ];
+    const rand = createPrng(20270101);
+    const customRules = [rule('推し', '🦊'), rule('1', '🔔'), rule('か', '🌟')];
+    for (let seed = 1; seed <= 3000; seed += 1) {
+      const text = Array.from({ length: 1 + Math.floor(rand() * 12) }, () => pickOne(pieces, rand)).join('');
+      insertionsOf(text, seed, { style: STYLES[seed % STYLES.length], customRules: seed % 3 ? [] : customRules });
+    }
+    // A combining mark glued to a digit once made the tokenizer repeat the whole line.
+    expect(readInsertions('10\u3099円', ja('10\u3099円'))).not.toBeNull();
+  });
+
+  it('returns the source untouched at zero density and for empty or blank input', () => {
+    for (const text of [...CORPUS, '', ' ', '　\r\n\n']) {
+      expect(ja(text, 1, { density: 0 })).toBe(text);
+    }
+    for (const text of ['', ' ', '　\r\n\n']) {
+      expect(ja(text)).toBe(text);
+    }
+  });
+
+  it('keeps typed emojis in order and counts graphemes, not code units', () => {
+    const text = '👩🏽‍💻🇯🇵1️⃣最高';
+    for (const seed of SEEDS) {
+      const { text: output, stats } = transformText(text, { language: 'ja', seed });
+      expect(output.startsWith(text)).toBe(true);
+      expect(stats.charCount).toBe(splitGraphemes(output).length);
+      expect(stats.emojiCount).toBe(3 + insertionsOf(text, seed).length);
+    }
+  });
+
+  it('adds nothing right after a dangling joiner, even to an aligned phrase', () => {
+    for (const style of STYLES) {
+      for (const seed of SEEDS) {
+        const text = '俺の推し、俺の猫\u200D';
+        const output = ja(text, seed, { style, customRules: seed % 2 ? [] : [rule('猫\u200D', '🦊')] });
+        expect(output.endsWith('俺の猫\u200D')).toBe(true);
+        expect(readInsertions(text, output)).not.toBeNull();
+      }
+    }
+  });
+
+  it('is deterministic per seed and varies between seeds', () => {
+    for (const text of CORPUS) {
+      for (const seed of SEEDS) {
+        expect(ja(text, seed)).toBe(ja(text, seed));
+      }
+    }
+    for (const text of [PATCH, MANIFESTO, APOLOGY, NEWS, RANT, FAN, OJISAN]) {
+      expect(new Set(SEEDS.map((seed) => ja(text, seed))).size).toBeGreaterThan(1);
+    }
+  });
+
+  it('asks Intl.Segmenter for graphemes only', async () => {
+    const granularities: (string | undefined)[] = [];
+    const Original = Intl.Segmenter;
+    vi.stubGlobal('Intl', {
+      ...Intl,
+      Collator: Intl.Collator,
+      NumberFormat: Intl.NumberFormat,
+      Segmenter: class extends Original {
+        constructor(locale?: string, options?: Intl.SegmenterOptions) {
+          super(locale, options);
+          granularities.push(options?.granularity);
+        }
+      },
+    });
+    vi.resetModules();
+    const fresh = await import('../transformer');
+    expect(fresh.transformText(RANT, { language: 'ja', seed: 5 }).text).toBe(ja(RANT, 5));
+    expect(new Set(granularities)).toEqual(new Set(['grapheme']));
+  });
+});
+
+describe('word collisions', () => {
+  it.each([
+    ['会議です', /会議です(?:📊|💬)/u],
+    ['会議', /会議(?:📊|💬)/u],
+    ['一生忘れない', /一生忘れない(?:♾️|🕯️)/u],
+    ['コーヒーを飲む', /^コーヒーを飲む☕$/u],
+    ['食べる', /^食べる(?:🍽️|😋)$/u],
+    ['ゲーム中', /^ゲーム中(?:🎮|🕹️)$/u],
+    ['神回だった', /神回だった(?:🙏|🔥)/u],
+    ['神すぎる', /神すぎる(?:🙏|✨)/u],
+    ['推ししか勝たん', /しか勝たん(?:👑|🏆)/u],
+    ['まじでえぐい', /えぐい(?:🤯|😬)/u],
+    ['無理無理無理', /^無理無理無理(🫠|😭)\1\1$/u],
+    ['超最高', /^超最高(?:👑|🙌)$/u],
+    ['尊かった', /^尊かった(?:🙏|🥹|✨)$/u],
+    ['ﾗｰﾒﾝ', /^ﾗｰﾒﾝ🍜$/u],
+    ['りんごです', /^りんごです(?:🍎|🍏)$/u],
+    // `におい` must not be read out of `に` + `おいしい`.
+    ['ほんとにおいしい', /おいしい(?:😋|🤤)$/u],
+    ['花火大会', /^花火大会🎆$/u],
+  ])('%s gets a reaction', (text, pattern) => {
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it.each([
+    '大会です', '大会議室', '会議資料確認', '一生懸', '一生懸命',
+    '草原', '雑草', '草を刈る', '草津', '草野球', '庭の草', '大草原を走る', '枯れ草', 'ほうれん草', 'ねむりたい', 'けむり', 'かたつむりょう', 'むりょう', 'くまなく',
+    'https://www.example.jp/草', 'www.example.jp', 'https://example.com/www',
+    'ｶﾞｯﾂ', 'か\u3099んばる', 'マジックショー', '精神', '神様', '神の手', '無理やり', '無理数', '最高裁判所', '人権侵害', '火力発電', '確率',
+    '中', '顔', '女', '男', '手', '人', '中に入る', '山田さん', '桜さん', 'はい', 'だめ', 'あめ', 'ここ', 'すぐ', 'おけ',
+    '今度ご飯行こう',
+  ])('%s gets none', (text) => {
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).toBe(text);
+    }
+  });
+
+  it('reads game words as game terms only in a game text', () => {
+    for (const seed of SEEDS) {
+      expect(ja('火力発電の火力を上げる', seed)).not.toMatch(/⚔️|💥/u);
+      expect(ja('このキャラ、火力がおかしい', seed)).toMatch(/火力が(?:⚔️|💥)/u);
+    }
+  });
+
+  it('never cuts words, decomposed kana, or surrogate pairs', () => {
+    for (const seed of SEEDS) {
+      for (const style of STYLES) {
+        expect(ja('推しが最高', seed, { style })).toMatch(/^推しが\P{L}*最高/u);
+        // `𠮷` is two UTF-16 units: a code-unit offset would lose this emoji or move it.
+        const options = { style, customRules: [rule('𠮷野家', '🍚'), rule('牛丼', '🐮')] };
+        expect(ja('𠮷野家で牛丼', seed, options)).toBe('𠮷野家🍚で牛丼🐮');
+        expect(ja('か\u3099んばる', seed, { style, customRules: [rule('が', '🌟')] })).toBe('か\u3099🌟んばる');
+        expect(ja('か\u3099んばる', seed, { style, customRules: [rule('か', '🌟')] })).toBe('か\u3099んばる');
+      }
+    }
+  });
+});
+
+describe('laughter', () => {
+  it.each(['www', '草', '笑ったwww', '最高ｗｗｗ', 'それな草', 'マジで草', '草www', '草生える', 'これは草。', `やばい${'w'.repeat(80)}`, 'ワロタ', '大草原不可避', '面白すぎ笑', 'うける（笑）'])(
+    '%s gets exactly one laugh right after the typed one',
+    (text) => {
+      for (const seed of SEEDS) {
+        expect(insertionsOf(text, seed).filter((emoji) => LAUGHS.includes(emoji))).toHaveLength(1);
+      }
+    }
+  );
+
+  it('never invents laughter and answers a typed sob with tears', () => {
+    for (const seed of SEEDS) {
+      for (const text of [APOLOGY, MANIFESTO, '雨。晴れ！']) {
+        expect(insertionsOf(text, seed).filter((emoji) => LAUGHS.includes(emoji))).toEqual([]);
+      }
+      expect(ja('終わった（泣）', seed)).toMatch(/（泣）(?:😭|🥹)$/u);
+    }
+  });
+});
+
+describe('punctuation', () => {
+  it('ends sentences without a following space and never at a long vowel mark', () => {
+    const planOf = (text: string) => {
+      const pack = createJapanesePack([text], analyzeInput(text, 'ja'), []);
+      const { tokens } = pack.analyzeLine(text, 0);
+      return { plan: planDocument(text, [tokens], null, pack.rules), tokens };
+    };
+    const first = planOf('雨。晴れ！');
+    expect(first.tokens[first.plan.finalStart.token].value).toBe('晴れ');
+    const ellipsis = planOf('待って…まだだよ');
+    expect(ellipsis.tokens[ellipsis.plan.finalStart.token].value).toBe('まだだよ');
+    expect(planOf('コーヒーとケーキ').plan.finalStart.token).toBe(0);
+  });
+
+  it('keeps quoted clusters, pauses, and trailing waves intact', () => {
+    for (const seed of SEEDS) {
+      expect(ja('「えっ！？」', seed)).toMatch(/^「えっ！？」\P{L}*$/u);
+      expect(ja('待って…まだ、だよ〜', seed)).toMatch(/待って\P{L}*…\P{L}*まだ、だよ〜/u);
+    }
+  });
+
+  it('answers each question once and escalates a run', () => {
+    for (const seed of SEEDS) {
+      expect(ja('誰？何？', seed)).toBe('誰？❓何？❓');
+      const run = 'なんで私だけこんな目に遭うの？どこで何を間違えたって言うの？誰か説明してくれないかな、本当に？';
+      expect(ja(run, seed).match(/？❓+/gu)?.map((marks) => marks.length - 1)).toEqual([1, 2, 3]);
+    }
+  });
+});
+
+describe('numbers', () => {
+  const UP = /⬆️|📈/u;
+  const DOWN = /⬇️|📉/u;
+  it.each(['1秒→500ミリ秒', '+5秒→+5秒', '1万→9000', '1️⃣→2️⃣', '10時→12時', '3位→1位', '10〜20秒', '10-20秒', '2026-10-01に会議', '±3%',
+    '1秒→500  ミリ秒', '1秒→500　 ミリ秒', '1秒→500 ミリ秒後', '500 ミリ秒後→+1秒', '10秒→8 フレーム', '10→8 フレーム', '1位→2', '1→2位', '1 位→2', '1千円→900', '900→1千円', '1万→+9000',
+    '(+5秒)→+5秒', '（+5秒）→（+5秒）', '+5秒→(+5秒)', '-0秒', '+0%', '+0.0%', '-0'])(
+    '%s has no direction',
+    (text) => {
+      for (const seed of SEEDS) {
+        expect(ja(text, seed)).not.toMatch(/⬆️|📈|⬇️|📉/u);
+      }
+    }
+  );
+
+  it.each([
+    ['+5%', /^\+5%(?:⬆️|📈)$/u],
+    ['＋５％', /^＋５％(?:⬆️|📈)$/u],
+    ['10→8秒', /^10→8秒(?:⬇️|📉)$/u],
+    ['500 ミリ秒 ⇒ 800 ミリ秒', /^500 ミリ秒 ⇒ 800 ミリ秒(?:⬆️|📈)$/u],
+    ['-10秒➡️-20秒', /^-10秒➡️-20秒(?:⬇️|📉)$/u],
+    ['120%から150%に', /^120%から150%(?:⬆️|📈)に$/u],
+    ['１２秒から９秒に', /^１２秒から９秒(?:⬇️|📉)に$/u],
+    ['(+5秒)→(+8秒)', /^\(\+5秒\)→\(\+8秒(?:⬆️|📈)\)$/u],
+    ['10時間→8時間', /^10時間→8時間(?:⬇️|📉)$/u],
+    ['10  秒→8  秒', /^10  秒→8  秒(?:⬇️|📉)$/u],
+    ['12 → 9 短縮', /^12 → 9(?:⬇️|📉) 短縮/u],
+    ['クールタイム 12秒 → 9 短縮', /9(?:⬇️|📉) 短縮/u],
+    ['ダメージ 120 → 150 上方修正', /→ 150(?:⬆️|📈) 上方修正/u],
+    ['HP 100 → 200 アップ', /→ 200(?:⬆️|📈) アップ/u],
+    ['10→8 ガチャ', /^10→8(?:⬇️|📉) ガチャ/u],
+    ['3社→5社', /^3社→5社(?:⬆️|📈)$/u],
+  ])('%s is marked once, on the target', (text, pattern) => {
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it('points both changes of a patch the right way', () => {
+    for (const seed of SEEDS) {
+      const output = ja(PATCH, seed);
+      expect(output).toMatch(new RegExp(`150%(?:${UP.source})に`, 'u'));
+      expect(output).toMatch(new RegExp(`9秒(?:${DOWN.source})に`, 'u'));
+    }
+  });
+});
+
+describe('genres and themes', () => {
+  it.each([
+    ['patch', PATCH, /上方修正(?:📈|⬆️)/u],
+    ['manifesto', MANIFESTO, /宣言します(?:📜|📣)/u],
+    ['apology', APOLOGY, /お詫び申し上げます(?:🙇|🙏)/u],
+    ['news', NEWS, /【悲報(?:😢|😱)】/u],
+    ['spec', SPEC, /8秒(?:⬇️|📉)/u],
+  ] as const)('detects %s', (rhetoric, text, pattern) => {
+    expect(analyzeInput(text)).toMatchObject({ rhetoric, style: 'madness', detectedLanguage: 'ja' });
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).toMatch(pattern);
+    }
+  });
+
+  it('needs more than one everyday cue for a genre', () => {
+    for (const text of ['緊急会議が入った。', '引退を考えている。', '不具合があった。', '火力が強い。']) {
+      expect(analyzeInput(text, 'ja').rhetoric).toBeNull();
+    }
+  });
+
+  it('never laughs or celebrates over an apology', () => {
+    for (const seed of SEEDS) {
+      const added = insertionsOf(`${APOLOGY}無理なお願いで最悪の結果となりwww`, seed);
+      expect(added.filter((emoji) => ['🤣', '😂', '💀', '🎉', '🔥'].includes(emoji))).toEqual([]);
+    }
+  });
+
+  it('mocks work only when the text also complains', () => {
+    expect(analyzeInput(RANT)).toMatchObject({ rhetoric: null, theme: { id: 'worker' } });
+    for (const text of ['月曜の会議は10時からです。', '帰りたい。だるい。', '大会議室でだるい話を聞いた。']) {
+      expect(analyzeInput(text, 'ja').theme.id).not.toBe('worker');
+    }
+    for (const seed of SEEDS) {
+      expect(ja(RANT, seed)).toMatch(/月曜の(?:💀|😱)/u);
+      expect(ja('月曜の会議は10時からです。', seed)).not.toMatch(/💀|😱/u);
+    }
+  });
+
+  it('gives fandom talk the stacked style', () => {
+    expect(analyzeInput(FAN)).toMatchObject({ rhetoric: null, style: 'hype', theme: { id: 'fan' } });
+    expect(ja(FAN)).toMatch(/(\p{Extended_Pictographic})\1/u);
+  });
+});
+
+describe('ojisan profile', () => {
+  const OJISAN_RE = /😅|💦|❗/u;
+  it.each([OJISAN, '元気カナ？ナンチャッテ', '今日も頑張ったネ！オジサンうれしいヨ', '元気カナ⁉️\nナンチャッテ'])(
+    'decorates a message with two kinds of cues: %s',
+    (text) => {
+      expect(analyzeInput(text, 'ja').theme.id).toBe('ojisan');
+      for (const seed of SEEDS) {
+        expect(insertionsOf(text, seed).filter((emoji) => OJISAN_RE.test(emoji)).length).toBeGreaterThanOrEqual(2);
+      }
+    }
+  );
+
+  it.each([
+    '今度ご飯行こう', '元気カナ？', '元気カナ？どうカナ？', 'ナンチャッテ', 'サカナ？ナンチャッテ', 'チャンスだね。チャンネル登録して',
+    // Two cues, but in different paragraphs.
+    '元気カナ？\n\nナンチャッテ',
+  ])('stays out of ordinary messages and single cues: %s', (text) => {
+    expect(analyzeInput(text, 'ja').theme.id).not.toBe('ojisan');
+    for (const seed of SEEDS) {
+      expect(ja(text, seed)).not.toMatch(/😅|💦/u);
+    }
+  });
+});
+
+describe('ojisan scope', () => {
+  it('keeps its emojis on cue endings, never in the next paragraph or on other stops', () => {
+    const text = '元気カナ？ナンチャッテ。明日は晴れ。\n\n明日は会議です。資料を送ります！よろしく。';
+    for (const seed of SEEDS) {
+      const [first, , second] = ja(text, seed).split('\n');
+      expect(first.slice(0, first.indexOf('明日'))).toMatch(/😅|💦/u);
+      expect(first.slice(first.indexOf('明日'))).not.toMatch(/😅|💦/u);
+      expect(second).not.toMatch(/😅|💦/u);
+    }
+  });
+});
+
+describe('document rhythm', () => {
+  const planFor = (text: string) => {
+    const pack = createJapanesePack([text], analyzeInput(text, 'ja'), []);
+    return planDocument(text, [pack.analyzeLine(text, 0).tokens], null, pack.rules);
+  };
+  // Distinct neighbours, so the repeat filter of the length check does not shorten the text.
+  const ofLength = (length: number): string => '今日は雨だった'.repeat(10).slice(0, length);
+
+  it('starts the pacing curve at 60 visible graphemes, whatever they are made of', () => {
+    expect(planFor(ofLength(59)).paced).toBe(false);
+    expect(planFor(ofLength(60)).paced).toBe(true);
+    expect(planFor(`${ofLength(58)}　 か\u3099`).paced).toBe(false);
+    expect(planFor(`${ofLength(58)}か\u3099𠮷`).paced).toBe(true);
+    expect(planFor(`${ofLength(57)}${'w'.repeat(50)}`).paced).toBe(false);
+  });
+
+  it('thins the opening and lifts an emphatic climax', () => {
+    const body = '友達とカフェでケーキを食べて、夜は映画を見ながらコーヒーを飲んだ。';
+    const text = `${body.repeat(11)}${body.slice(0, -1)}！`;
+    const total = planFor(text).totalSyllables;
+    const counts = [0, 0, 0];
+    for (const seed of SEEDS) {
+      let seen = 0;
+      for (const g of splitGraphemes(ja(text, seed, { style: 'madness' }))) {
+        if (isEmojiGrapheme(g)) {
+          counts[seen / total <= 0.3 ? 0 : seen / total <= 0.8 ? 1 : 2] += 1;
+        } else if (/[\p{Script=Han}ぁ-ゖァ-ヺー]/u.test(g)) {
+          seen += 1;
+        }
+      }
+    }
+    const [opening, middle, climax] = counts.map((count, i) => count / [0.3, 0.5, 0.2][i]);
+    expect(opening / middle).toBeGreaterThan(0.65);
+    expect(opening / middle).toBeLessThan(0.95);
+    expect(climax / middle).toBeGreaterThan(1.05);
+    expect(climax / middle).toBeLessThan(1.5);
+  });
+
+  it('calls a recurring keyword back to its first emoji about 70% of the time', () => {
+    const text = '上司が来た。雨が降った。上司は帰った。傘を忘れた。上司に会った。';
+    const later = Array.from({ length: 1000 }, (_, seed) => ja(text, seed + 1)).flatMap((output) => {
+      const [first, ...rest] = [...output.matchAll(/上司[がはに](👔|👹)/gu)].map((match) => match[1]);
+      return rest.map((emoji) => emoji === first);
+    });
+    const rate = later.filter(Boolean).length / later.length;
+    expect(later.length).toBeGreaterThan(1500);
+    expect(rate).toBeGreaterThan(0.64);
+    expect(rate).toBeLessThan(0.76);
+  });
+
+  it('aligns parallel phrases', () => {
+    for (const seed of SEEDS) {
+      expect(ja('俺の推し、俺の嫁', seed)).toMatch(/^俺の推し\p{Extended_Pictographic}、俺の嫁\p{Extended_Pictographic}$/u);
+    }
+  });
+
+  it('keeps density readable in every style', () => {
+    for (const text of [PATCH, MANIFESTO, APOLOGY, NEWS, RANT, FAN, ...PROSE.slice(0, 2)]) {
+      for (const seed of SEEDS) {
+        const visible = countTextStats(text.replace(/\s/g, '')).charCount;
+        expect(insertionsOf(text, seed).length / visible).toBeLessThan(0.4);
+      }
+    }
+  });
+});
+
+describe('custom rules', () => {
+  it('beats laughter, the lexicon, and the index', () => {
+    for (const seed of SEEDS) {
+      expect(ja('草', seed, { customRules: [rule('草', '🌿')] })).toBe('草🌿');
+      expect(ja('草www', seed, { customRules: [rule('草', '🌿')] })).toMatch(/^草🌿www(?:🤣|😂|💀)$/u);
+      expect(ja('食べ放題最高', seed, { customRules: [rule('食べ放題', '🍱')] })).toMatch(/^食べ放題🍱最高/u);
+      expect(ja('推しが推し', seed, { customRules: [rule('推し', '🦊')] })).toBe('推し🦊が推し🦊');
+      expect(ja('大会議室', seed, { customRules: [rule('会議', '🦊')] })).toBe('大会議🦊室');
+    }
+  });
+
+  it('prefers the longest rule and never cuts numbers, names, keycaps, or URLs', () => {
+    const customRules = [rule('推し', '🦊'), rule('推し活', '🐻'), rule('1', '🔔'), rule('AI', '🤖'), rule('草', '🌿')];
+    for (const seed of SEEDS) {
+      expect(ja('推し活', seed, { customRules })).toBe('推し活🐻');
+      expect(ja('10円とAIR', seed, { customRules })).toBe('10円とAIR');
+      expect(ja('1️⃣だ', seed, { customRules })).toBe('1️⃣🔔だ');
+      expect(ja('https://www.example.jp/草', seed, { customRules })).toBe('https://www.example.jp/草');
+    }
+  });
+});
+
+describe('custom rules against built-in words, numbers, and letters', () => {
+  it('outranks a longer built-in word that contains the keyword', () => {
+    for (const seed of SEEDS) {
+      expect(ja('大好き', seed, { customRules: [rule('好き', '🦊')] })).toBe('大好き🦊');
+      expect(ja('最推し', seed, { customRules: [rule('推し', '🦊')] })).toBe('最推し🦊');
+      expect(ja('誕生日ケーキ', seed, { customRules: [rule('生日', '🦊')] })).toMatch(/^誕生日🦊ケーキ/u);
+      expect(ja('無理無理無理', seed, { customRules: [rule('理無', '🦊')] })).toMatch(/^無理無🦊理無🦊理/u);
+    }
+  });
+
+  it('never cuts a number, and answers after the whole amount', () => {
+    for (const seed of SEEDS) {
+      for (const text of ['1.5秒', '5.1秒', '1,000円', '10秒', 'v1.5']) {
+        expect(ja(text, seed, { customRules: [rule('1', '🦊')] })).toBe(text);
+      }
+      expect(ja('1秒', seed, { customRules: [rule('1', '🦊')] })).toBe('1秒🦊');
+      expect(ja('1.5秒', seed, { customRules: [rule('1.5', '🦊')] })).toBe('1.5秒🦊');
+      expect(ja('1.5秒', seed, { customRules: [rule('秒', '🦊')] })).toBe('1.5秒🦊');
+      expect(ja('100円玉', seed, { customRules: [rule('円玉', '🦊')] })).toBe('100円玉🦊');
+      expect(ja('10秒チャージ', seed, { customRules: [rule('10秒チャージ', '🦊')] })).toBe('10秒チャージ🦊');
+    }
+  });
+
+  const ROUND_TWO_SEEDS = [...SEEDS, 42026];
+  it.each([
+    ['ko', '오늘 RTX4090 会議です', 'RTX4090', 'RTX', true],
+    ['ja', '오늘 RTX4090 会議です', 'RTX4090', 'RTX', true],
+    ['ja', '会議です AI2026', 'AI2026', 'AI', true],
+    ['ko', '회의 AI2026', 'AI2026', 'AI', true],
+    ['ko', '오늘 日本語 5000円 한정 특가 할인', '5000円', '5', false],
+    ['ja', '오늘 日本語 5000円 한정 특가 할인', '5000円', '5', false],
+    ['ko', '오늘 日本語 5000円 한정 특가 할인', '5000円', '5000', true],
+    ['ko', '오늘 日本語 5000円 한정 특가 할인', '5000円', '円', true],
+    ['ko', '오늘 5000 円 한정 특가 할인', '5000 円', '5000', true],
+    ['ko', '오늘 ¥5000 한정 특가 할인', '¥5000', '¥', true],
+    ['ja', '最高 ¥5000', '¥5000', '¥', true],
+    ['ko', '오늘 AI-2026 샀다', 'AI-2026', 'AI', true],
+    ['ja', '最高 AI-2026', 'AI-2026', 'AI', true],
+    ['ko', '오늘 RTX-4090을 샀다', 'RTX-4090', '4090', true],
+    ['ja', '最高 RTX4090', 'RTX4090', '4090', true],
+    ['ko', '오늘 RTX4090은 좋다', 'RTX4090', 'RTX', true],
+    ['ko', '오늘 RTX4090 샀다', 'RTX4090', 'RT', false],
+    ['ja', '最高 4090Ti', '4090Ti', '4090', true],
+    ['ja', '最高 1080p60', '1080p60', 'p', true],
+    ['ja', '最高 型RTX4090', '型RTX4090', '型RTX', true],
+    ['ja', '最高 HP4700', 'HP4700', 'HP', true],
+    ['ja', '最高 約5000円', '約5000円', '約5000', true],
+  ] as const)('keeps a name or amount whole with and without a rule: %s %s / %s (%s)', (language, text, span, keyword, answers) => {
+    for (const style of STYLES) {
+      for (const seed of ROUND_TWO_SEEDS) {
+        const off = transformText(text, { language, style, seed }).text;
+        const on = transformText(text, { language, style, seed, customRules: [rule(keyword, '🦊')] }).text;
+        expect(off).toContain(span);
+        expect(on).toContain(span);
+        expect(on.match(/🦊/gu)?.length ?? 0).toBe(answers ? 1 : 0);
+        if (answers && style !== 'promo' && style !== 'hype' && style !== 'mild') {
+          const isPromo = transformText(text, { language, style, seed }).stats.detectedStyle === 'promo';
+          expect(on).toContain(isPromo ? `${span} 🦊` : `${span}🦊`);
+        }
+      }
+    }
+  });
+
+  it('keeps digit-leading product names whole under custom rules in Korean mode', () => {
+    const text = '오늘 4090Ti 샀다';
+    for (const seed of ROUND_TWO_SEEDS) {
+      for (const style of ['auto', 'madness', 'hype', 'mild'] as const) {
+        const off = transformText(text, { language: 'ko', style, seed }).text;
+        const on = transformText(text, { language: 'ko', style, seed, customRules: [rule('4090', '🦊')] }).text;
+        expect(off).toContain('4090Ti');
+        expect(on).toContain('4090Ti');
+        expect(on.match(/🦊/gu)?.length ?? 0).toBe(1);
+        if (style === 'auto' || style === 'madness') {
+          expect(on).toContain('4090Ti🦊');
+        }
+      }
+      const promoOff = transformText(text, { language: 'ko', style: 'promo', seed }).text;
+      const promoOn = transformText(text, { language: 'ko', style: 'promo', seed, customRules: [rule('4090', '🦊')] }).text;
+      expect(promoOff).toContain('⚠️ ４０９０ ⚠️Ti');
+      expect(promoOn).toContain('4090Ti 🦊');
+      expect(promoOn.match(/🦊/gu)?.length ?? 0).toBe(1);
+      for (const style of STYLES) {
+        const cut = transformText(text, { language: 'ko', style, seed, customRules: [rule('4', '🦊')] }).text;
+        expect(cut.match(/🦊/gu)?.length ?? 0).toBe(0);
+      }
+    }
+  });
+
+  it('still answers next to a name in the same Korean word', () => {
+    const ko = (text: string, keyword: string): string =>
+      transformText(text, { language: 'ko', style: 'madness', seed: 1, customRules: [rule(keyword, '🦊')] }).text;
+    expect(ko('초RTX4090은 좋다', '초')).toContain('초🦊RTX4090은');
+    expect(ko('RTX4090전용 좋다', '전용')).toContain('RTX4090전용🦊');
+    expect(ko('회사에서 RTX4090 샀다', '회사')).toContain('회사🦊에서');
+    expect(ko('오늘 5000원 냈다', '5000')).toContain('5000🦊원');
+  });
+
+  it('skips a rule that would add anything but whole emojis', () => {
+    for (const emoji of ['abc', 'a🦊', '🦊!', '🦊 🐻', '好', '1', '\u200D', '🦊\u200D', '🏽', 'a\u20E3', '🇯', ' ']) {
+      const customRules = [rule('最高', emoji), rule('推し', '🐻')];
+      for (const seed of SEEDS.slice(0, 10)) {
+        // The invalid rule steps aside for the built-in word; the valid one still works.
+        expect(ja('最高', seed, { customRules })).toMatch(/^最高(?:👑|🙌)$/u);
+        expect(ja('推し', seed, { customRules })).toBe('推し🐻');
+      }
+      expect(customRules[0].emoji).toBe(emoji);
+    }
+    expect(ja('最高', 1, { customRules: [rule('最高', ' 👨‍👩‍👧‍👦1️⃣🇯🇵👍🏽❤️ ')] })).toBe('最高👨‍👩‍👧‍👦1️⃣🇯🇵👍🏽❤️');
+  });
+
+  it('accepts every emoji the dictionaries use', () => {
+    const all = [...Object.values(koEmojiIndex), ...Object.values(jaEmojiIndex), ...Object.values(JA_LEXICON)].flat();
+    expect(all.filter((emoji) => !isEmojiOnly(emoji))).toEqual([]);
+  });
+});
+
+describe('very long input', () => {
+  it.each([42026, 1])('converts 15,000 repeated words with seed %i', (seed) => {
+    const text = '無理'.repeat(15000);
+    expect(insertionsOf(text, seed).length).toBeGreaterThan(0);
+  });
+
+  it.each(['あ', '会', 'ガチ', '草', 'w', 'a-', '(', '!', '1→', 'まじで'])('survives 20,000 characters of %j', (piece) => {
+    const text = piece.repeat(20000 / piece.length);
+    expect(readInsertions(text, ja(text))).not.toBeNull();
+  });
+});
+
+describe('dictionaries', () => {
+  const emojisOf = (dicts: readonly Readonly<Record<string, readonly string[]>>[]): string[] =>
+    dicts.flatMap((dict) => Object.values(dict).flat());
+
+  it('contains nothing but emojis on the reaction side', () => {
+    const all = emojisOf([
+      JA_LEXICON,
+      JA_WORKPLACE_LEXICON,
+      jaEmojiIndex,
+      ...Object.values(JA_RHETORIC_PROFILES).map(({ lexicon }) => lexicon),
+    ]);
+    expect(all.filter((value) => !splitGraphemes(value).every(isEmojiGrapheme))).toEqual([]);
+  });
+
+  it('guards only keys that exist', () => {
+    expect(Object.keys(JA_KEY_GUARDS).filter((key) => !Object.hasOwn(JA_LEXICON, key))).toEqual([]);
+  });
+
+  it('drops noisy tags from the generated index', () => {
+    const index: Readonly<Record<string, readonly string[]>> = jaEmojiIndex;
+    for (const key of ['中', '神', '顔', '女', '男', '手', '人', 'サ', 'ここ', 'すぐ', 'はい', 'だめ', 'あめ', 'おけ', '左カーブ矢印', '右カーブ矢印']) {
+      expect(index[key], key).toBeUndefined();
+    }
+    expect(Object.keys(index).filter((key) => /^[\x20-\x7e]/.test(key))).toEqual([]);
+    expect(emojisOf([index]).filter((emoji) => /↩️|↪️|[\u{1F3FB}-\u{1F3FF}]|\p{RI}/u.test(emoji))).toEqual([]);
+    expect(index['バレンタインデー']).toBeDefined();
+    expect(Object.keys(koEmojiIndex).length).toBe(3314);
+  });
+
+  it('leaves the Korean tokenizer alone', () => {
+    expect(tokenize('会議です')).toEqual([{ type: 'other', value: '会議です' }]);
+  });
+});

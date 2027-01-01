@@ -5,9 +5,9 @@
   "version": "1.0.0",
   "license": "MIT",
   "scripts": {
-    "prep:index": "node scripts/build-ko-index.mjs",
+    "prep:index": "node scripts/build-ko-index.mjs && node scripts/build-ja-index.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/build-ko-index.mjs",
+    "prebuild": "npm run prep:index",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --maxWorkers=4"

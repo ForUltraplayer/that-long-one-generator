@@ -1,6 +1,6 @@
 /**
  * @file src/engine/transformer.ts
- * @brief Korean emoji meme engine with auto style/theme/genre detection, budgeted slots, gap repair, document pacing, and human texture rules.
+ * @brief Korean and Japanese emoji meme engine with auto style/theme/genre detection, budgeted slots, gap repair, document pacing, and human texture rules.
  */
 import { disassemble } from 'es-hangul';
 import koEmojiIndexRaw from '../data/koEmojiIndex.json';
@@ -42,9 +42,12 @@ import {
   SPEC_STAT_RE,
   WORKPLACE_CUE_RE,
 } from '../data/rhetoricPack';
+import type { TextSpan } from './addresses';
 import {
   countTextStats,
+  cutsWord,
   findInnerMatches,
+  findWholeNames,
   hasPastTenseBatchim,
   isEmojiGrapheme,
   isHangulSyllable,
@@ -54,25 +57,36 @@ import {
   tokenSyllables,
   type TextToken,
 } from './koreanMorph';
+import { analyzeJapanese, createJapanesePack } from './jaCollector';
+import { detectLanguage } from './language';
 import { createPrng, pickOne } from './prng';
 import {
   detectRhetoric,
   findInterjection,
   hasUnrelatedTail,
   isAtOrAfter,
+  KOREAN_RULES,
   PACING_ZONES,
   planDocument,
   refKey,
   scaleQuestionRuns,
   zoneAt,
-  type DocumentPlan,
   type PacingZone,
   type TokenRef,
 } from './rhetoric';
+import {
+  extractCheckEmojis,
+  pickWeightedEmoji,
+  type LanguagePack,
+  type LineCandidates,
+  type LineOptions,
+  type RhythmState,
+  type SlotCandidate,
+} from './slots';
 import type {
   CustomRule,
   InputAnalysis,
-  RhetoricId,
+  LanguageMode,
   StyleId,
   ThemeProfile,
   TransformOptions,
@@ -159,10 +173,6 @@ const STREET_PREFIXES: readonly string[] = [
 const GEORI_VERB_ENDING_RE =
   /^(?:다|는|고|며|면|려|렸|린|릴|네|지|ㄴ다|던|자|기|니|나|군|는데|지만|니까|듯)/;
 
-const NON_REPEAT_CHECK_EMOJIS: ReadonlySet<string> = new Set([
-  '‼️', '❗', '❓', '❓‼️', '❓❗',
-]);
-
 const NUMBER_WORD_RE = /^(\d[\d,]*(?:\.\d+)?)/;
 const PRICE_UNIT_RE = /^(?:만|억)?(?:원|달러|엔|%)/;
 const KEYCAP_COUNTER_RE = /^(?:회|시간|개|번|명|배|차|단계|종|가지|일|개월|주|년|살|점)/;
@@ -183,37 +193,6 @@ const CONTRAST_RATE = 0.05;
 const PRIORITY_MIN_DENSITY = 50;
 // Rhythm decisions draw from their own stream so they never shift the base emoji picks.
 const RHYTHM_SEED_SALT = 0x5bd1e995;
-
-interface SlotCandidate {
-  tokenIndex: number;
-  syllablePos: number;
-  offset: number;
-  spanStart: number;
-  spanEnd: number;
-  emoji: string;
-  emojiCount: number;
-  score: number;
-  jitteredScore: number;
-  kind: 'custom' | 'number' | 'pun' | 'word' | 'persona' | 'grammar' | 'punct' | 'filler';
-  replacement?: string;
-  insertions?: readonly (readonly [number, string])[];
-  isPunct?: boolean;
-  isTightPromo?: boolean;
-  stackable?: boolean;
-  isOrnament?: boolean;
-  ornamentKey?: string;
-  repeatCheckEmojis: readonly string[];
-  /** Dictionary key behind a word hit; recurring keys call back to their first emoji. */
-  coreKey?: string;
-  emojiPool?: readonly string[];
-  recurring?: boolean;
-  isFirstUse?: boolean;
-  /** `bypass` is selected first and never charged to the budget; `pinned` is selected first but charged. */
-  priority?: 'bypass' | 'pinned';
-  stackTimes?: number;
-}
-
-type MemeDict = Readonly<Record<string, readonly string[]>>;
 
 function countOccurrences(text: string, keyword: string): number {
   if (!keyword) {
@@ -306,7 +285,10 @@ export function detectAutoStyle(input: string, theme: ThemeProfile): StyleId {
  * Inspects input text and returns detected theme, genre, style, and default speaker persona.
  * A detected genre keeps percentages and praise words from tipping the text into promo or hype.
  */
-export function analyzeInput(input: string): InputAnalysis {
+export function analyzeInput(input: string, language: LanguageMode = 'auto'): InputAnalysis {
+  if ((language === 'auto' ? detectLanguage(input) : language) === 'ja') {
+    return analyzeJapanese(input);
+  }
   const rhetoric = scorePromoCues(input).exclusive >= 4 ? null : detectRhetoric(input);
   const theme = rhetoric?.theme ?? detectTheme(input);
   const style = rhetoric ? 'madness' : detectAutoStyle(input, theme);
@@ -315,18 +297,13 @@ export function analyzeInput(input: string): InputAnalysis {
     rhetoric: rhetoric?.id ?? null,
     style,
     persona: theme.emoji,
+    detectedLanguage: 'ko',
   };
 }
 
 function toFullwidthDigits(value: string): string {
   return value.replace(/[0-9]/g, (digit) =>
     String.fromCharCode(0xff10 + Number(digit))
-  );
-}
-
-function extractCheckEmojis(text: string, persona: string): string[] {
-  return splitGraphemes(text).filter(
-    (g) => isEmojiGrapheme(g) && g !== persona && !NON_REPEAT_CHECK_EMOJIS.has(g)
   );
 }
 
@@ -653,13 +630,6 @@ function parsePunInsertions(
   return insertions;
 }
 
-function pickWeightedEmoji(candidates: readonly string[], rand: () => number): string {
-  if (candidates.length === 1) {
-    return candidates[0];
-  }
-  return rand() < 0.7 ? candidates[0] : pickOne(candidates, rand);
-}
-
 function hasSpanOverlap(a: SlotCandidate, b: SlotCandidate): boolean {
   if (a.spanEnd <= a.spanStart || b.spanEnd <= b.spanStart) {
     return false;
@@ -715,16 +685,50 @@ function applyStacking(
   return shouldSuppressForHypeStack(emoji, isIntensifier, rand);
 }
 
+/** Adds emojis at code-point offsets, so a surrogate pair such as `𠮷` counts as one character. */
+function insertAt(text: string, insertions: readonly (readonly [number, string])[]): string {
+  const chars = Array.from(text);
+  let out = '';
+  for (let i = 0; i <= chars.length; i += 1) {
+    for (const [pos, em] of insertions) {
+      if (pos === i) {
+        out += em;
+      }
+    }
+    if (i < chars.length) {
+      out += chars[i];
+    }
+  }
+  return out;
+}
+
 function renderToken(
   token: TextToken,
   selected: readonly SlotCandidate[],
   style: StyleId,
   splitWords: boolean,
   stackEmojis: boolean,
+  insertOnly: boolean,
   rand: () => number
 ): string {
   if (selected.length === 0) {
     return token.value;
+  }
+
+  if (insertOnly) {
+    const chars = Array.from(token.value);
+    return insertAt(
+      token.value,
+      selected
+        // An emoji right after a dangling joiner would fuse with the character before it.
+        .filter((c) => chars[c.offset - 1] !== '\u200D')
+        .map((c) => [
+          c.offset,
+          c.stackTimes
+            ? c.emoji.repeat(c.stackTimes)
+            : applyStacking(c.emoji, stackEmojis && c.kind === 'word', Boolean(c.stackable), rand),
+        ])
+    );
   }
 
   const wholeReplacement = selected.find((c) => c.replacement !== undefined);
@@ -735,7 +739,7 @@ function renderToken(
   const insertions = selected.flatMap((c) => {
     const rawList: readonly (readonly [number, string])[] =
       c.insertions ?? [[c.offset, c.emoji]];
-    if (c.kind === 'pun' || (style !== 'hype' && !stackEmojis && !c.stackTimes)) {
+    if (c.kind === 'pun' || c.kind === 'custom' || (style !== 'hype' && !stackEmojis && !c.stackTimes)) {
       return rawList;
     }
     if (c.stackTimes) {
@@ -755,56 +759,61 @@ function renderToken(
     return `${token.value}${insertions.map(([, em]) => em).join('')}`;
   }
 
-  const chars = Array.from(token.value);
-  let out = '';
-  for (let i = 0; i <= chars.length; i += 1) {
-    for (const [pos, em] of insertions) {
-      if (pos === i) {
-        out += em;
+  return insertAt(token.value, insertions);
+}
+
+/**
+ * Custom rules for tokens that hold part of a name or a foreign amount. A rule that ends inside one answers
+ * after the whole of it (`RTX` in `RTX4090🦊`), and one that cuts its letters or digits (`5` in `5000円`) is skipped.
+ */
+function placeRulesByName(
+  tokens: readonly TextToken[],
+  rules: readonly CustomRule[]
+): ReadonlyMap<number, { rule: CustomRule; offset: number } | null> {
+  const line = tokens.map(({ value }) => value).join('');
+  const names = rules.length > 0 ? findWholeNames(line) : [];
+  const placed = new Map<number, { rule: CustomRule; offset: number } | null>();
+  if (names.length === 0) {
+    return placed;
+  }
+  let length = 0;
+  const spans = tokens.map(({ value }) => {
+    const start = length;
+    length += value.length;
+    return { start, end: length };
+  });
+  const nameAt = (at: number): TextSpan | undefined =>
+    names.find(({ start, end }) => start < at && at < end);
+  spans.forEach((span, ti) => {
+    if (names.some(({ start, end }) => start < span.end && span.start < end)) {
+      placed.set(ti, null);
+    }
+  });
+  for (const rule of rules) {
+    for (let at = line.indexOf(rule.keyword); at >= 0; at = line.indexOf(rule.keyword, at + 1)) {
+      const stop = at + rule.keyword.length;
+      const isCut = [at, stop].some((edge) => nameAt(edge) && cutsWord(line, edge));
+      const end = nameAt(stop)?.end ?? stop;
+      const ti = spans.findIndex((span) => span.start < end && end <= span.end);
+      if (!isCut && placed.get(ti) === null) {
+        placed.set(ti, { rule, offset: end - spans[ti].start });
       }
     }
-    if (i < chars.length) {
-      out += chars[i];
-    }
   }
-  return out;
+  return placed;
 }
 
-interface LineOptions {
-  style: StyleId;
-  density: number;
-  enablePuns: boolean;
-  splitWords: boolean;
-  fullwidthNumbers: boolean;
-  stackEmojis: boolean;
-  persona: string;
-  theme: ThemeProfile;
-  rhetoric: RhetoricId | null;
-  dict: MemeDict;
-  signature: readonly string[];
-  customRules: readonly CustomRule[];
-  plan: DocumentPlan;
-  questionSizes: ReadonlyMap<string, number>;
-  rhythm: RhythmState;
-  line: number;
-  isFirstLiveLine: boolean;
-  isLastLiveLine: boolean;
-}
-
-/** Mutable state shared by every line of one document. */
-interface RhythmState {
-  rand: () => number;
-  motifsUsed: number;
-  interjections: number;
-  /** Rounding remainder per zone, so short lines still add up to the curve. */
-  carry: Record<PacingZone, number>;
-}
-
-interface LineCandidates {
-  candidates: SlotCandidate[];
-  totalSyllables: number;
-  hasAlert: boolean;
-}
+const KOREAN_PACK: LanguagePack = {
+  rules: KOREAN_RULES,
+  densityAt100: DENSITY_AT_100,
+  maxGapAt100: MAX_GAP_AT_100,
+  insertOnly: false,
+  analyzeLine: (line) => {
+    const tokens = tokenize(line);
+    return { tokens, collect: (opts, rand) => collectLineCandidates(tokens, opts, rand) };
+  },
+  targetEnd: (word, dict) => stripKoreanSuffix(word, (key) => Object.hasOwn(dict, key)).stem.length,
+};
 
 function collectLineCandidates(
   tokens: readonly TextToken[],
@@ -824,11 +833,20 @@ function collectLineCandidates(
   let syl = 0;
   let hasAlert = false;
 
+  const namedRules = placeRulesByName(tokens, customRules);
+
   tokens.forEach((token, ti) => {
     const tokenStartSyl = syl;
+    if (token.isAddress) {
+      return;
+    }
     const isFinal = plan.paced && isAtOrAfter({ line: opts.line, token: ti }, plan.finalStart);
 
-    const matchedCustom = customRules.find((rule) => token.value.includes(rule.keyword));
+    const named = namedRules.get(ti);
+    const matchedCustom =
+      named === undefined
+        ? customRules.find((rule) => token.value.includes(rule.keyword))
+        : named?.rule;
 
     // Laughter, crying, and screams keep their exact spelling; only the emoji burst after them grows.
     const interjection = isMild ? undefined : findInterjection(token);
@@ -837,7 +855,7 @@ function collectLineCandidates(
         tokenIndex: ti,
         syllablePos: tokenStartSyl,
         // At the end, so a keyword such as `1` cannot split the keycap `1️⃣`.
-        offset: Array.from(token.value).length,
+        offset: Array.from(token.value.slice(0, named?.offset)).length,
         spanStart: 0,
         spanEnd: 0,
         emoji: matchedCustom.emoji,
@@ -1030,11 +1048,11 @@ function collectLineCandidates(
 
     // 0. Custom user dictionary rules (highest priority, never budgeted)
     if (matchedCustom) {
-      const idx = w.indexOf(matchedCustom.keyword);
+      const end = named?.offset ?? w.indexOf(matchedCustom.keyword) + matchedCustom.keyword.length;
       pushCandidate(
-        idx + matchedCustom.keyword.length,
-        idx,
-        idx + matchedCustom.keyword.length,
+        end,
+        Math.max(0, end - matchedCustom.keyword.length),
+        end,
         matchedCustom.emoji,
         100,
         'custom',
@@ -1061,7 +1079,8 @@ function collectLineCandidates(
     }
 
     // 2. Numbers & price brackets
-    const numMatch = w.match(/^(\d[\d,]*(?:\.\d+)?)(.*)$/);
+    // `RTX4090` and `5000円` keep their digits as they are.
+    const numMatch = token.isForeignNumber ? null : w.match(/^(\d[\d,]*(?:\.\d+)?)(.*)$/);
     if (numMatch) {
       const rawDigits = numMatch[1].replace(/,|\.\d+/g, '');
       const rest = numMatch[2];
@@ -1097,7 +1116,7 @@ function collectLineCandidates(
           priority: 'bypass',
         });
       }
-    } else if (!isMild && enablePuns && /\d/.test(w)) {
+    } else if (!token.isForeignNumber && !isMild && enablePuns && /\d/.test(w)) {
       const keycapped = w.replace(/[0-9]/g, (digit) => `${digit}\uFE0F\u20E3`);
       const digitCount = (w.match(/[0-9]/g) ?? []).length;
       pushCandidate(0, 0, n, keycapped, 96, 'number', {
@@ -1468,7 +1487,7 @@ function applyCallbacks(
 function applyParallels(
   lines: readonly LineCandidates[],
   lineTokens: readonly (readonly TextToken[])[],
-  opts: Pick<LineOptions, 'plan' | 'persona' | 'dict' | 'signature'>
+  opts: Pick<LineOptions, 'plan' | 'persona' | 'dict' | 'signature' | 'pack'>
 ): LineCandidates[] {
   const result = lines.map((line) => ({ ...line, candidates: [...line.candidates] }));
   const at = ({ line, token }: TokenRef): SlotCandidate[] =>
@@ -1517,7 +1536,7 @@ function applyParallels(
       const hit = hits[i];
       const tokens = lineTokens[ref.line];
       const word = tokens[ref.token].value;
-      const end = stripKoreanSuffix(word, (key) => Object.hasOwn(opts.dict, key)).stem.length;
+      const end = opts.pack.targetEnd(word, opts.dict);
       const start = tokens.slice(0, ref.token).reduce((sum, t) => sum + tokenSyllables(t), 0);
       const motif = opts.signature[0] ?? '✨';
       replaceAt(ref, [
@@ -1590,6 +1609,7 @@ function transformLine(
   }
 
   const { style, persona, theme, plan, rhythm, isFirstLiveLine, isLastLiveLine } = opts;
+  const { densityAt100, maxGapAt100, insertOnly } = opts.pack;
   const isMad = style === 'madness';
   const isPromo = style === 'promo';
   const isMild = style === 'mild';
@@ -1608,9 +1628,9 @@ function transformLine(
       : pool.filter((c) => c.priority).sort((a, b) => a.syllablePos - b.syllablePos);
   const costOf = (c: SlotCandidate): number => (c.priority === 'bypass' ? 0 : c.emojiCount);
 
-  const ceilingTarget = Math.max(1, Math.round((DENSITY_AT_100[style] * d * totalSyllables) / 10));
-  const ceilingAt100 = Math.max(1, Math.round((DENSITY_AT_100[style] * totalSyllables) / 10));
-  const maxGap = Math.round(MAX_GAP_AT_100[style] / d ** 1.3);
+  const ceilingTarget = Math.max(1, Math.round((densityAt100[style] * d * totalSyllables) / 10));
+  const ceilingAt100 = Math.max(1, Math.round((densityAt100[style] * totalSyllables) / 10));
+  const maxGap = Math.round(maxGapAt100[style] / d ** 1.3);
   const ellipsisCap = Math.min(2, Math.max(1, Math.ceil(totalSyllables / 150)));
 
   const canSelect = (
@@ -1785,7 +1805,7 @@ function transformLine(
       ceilingAt100 * 1.5,
       isMad ? 1 : 2,
       !isMild,
-      MAX_GAP_AT_100[style]
+      maxGapAt100[style]
     ).usedCount;
     const scaledBudget = Math.min(ceilingTarget, Math.max(1, Math.round(naturalCount * d)));
     selected = selectForBudget(
@@ -1872,12 +1892,13 @@ function transformLine(
         style,
         opts.splitWords,
         opts.stackEmojis,
+        opts.pack.insertOnly,
         rand
       )
     )
     .join('');
 
-  if (isPromo && d >= 0.4) {
+  if (isPromo && !insertOnly && d >= 0.4) {
     if (isFirstLiveLine) {
       const opener = theme.openerEmoji ?? (hasAlert ? '🚨' : theme.beats[0]);
       if (!isEmojiGrapheme(splitGraphemes(out.trimStart())[0] ?? '')) {
@@ -1896,14 +1917,15 @@ function transformLine(
 }
 
 /**
- * Pure Korean emoji meme converter.
- * Defaults to zero-config auto-mode (auto-detects style, theme, and speaker persona).
+ * Emoji meme converter for Korean and Japanese.
+ * Defaults to zero-config auto-mode (auto-detects language, style, theme, and speaker persona).
  */
 export function transformText(
   input: string,
   options: TransformOptions = {}
 ): TransformResult {
-  const analysis = analyzeInput(input);
+  const analysis = analyzeInput(input, options.language);
+  const { detectedLanguage } = analysis;
   const style: StyleId =
     options.style && options.style !== 'auto' ? options.style : analysis.style;
   const density = options.density ?? (style === 'mild' ? 45 : 100);
@@ -1932,6 +1954,7 @@ export function transformText(
         appliedPersona: persona,
         detectedTheme: analysis.theme.id,
         detectedStyle: style,
+        detectedLanguage,
       },
     };
   }
@@ -1958,8 +1981,11 @@ export function transformText(
   };
   rhythm.interjections = Math.floor(rhythm.rand() * 4);
 
-  const lineTokens = lines.map(tokenize);
-  const plan = planDocument(input, lineTokens, rhetoric);
+  const pack =
+    detectedLanguage === 'ja' ? createJapanesePack(lines, analysis, customRules) : KOREAN_PACK;
+  const analyzed = lines.map(pack.analyzeLine);
+  const lineTokens = analyzed.map(({ tokens }) => tokens);
+  const plan = planDocument(input, lineTokens, rhetoric, pack.rules);
   const shared = {
     style,
     density,
@@ -1973,12 +1999,13 @@ export function transformText(
     dict: { ...SEMANTIC_MEME_DICT, ...lexicon },
     signature: theme.id === 'fallback' ? [] : theme.beats.slice(0, 3),
     customRules,
+    pack,
     plan,
     questionSizes: scaleQuestionRuns(
       plan.questionRuns,
       density < PRIORITY_MIN_DENSITY
         ? 0
-        : (DENSITY_AT_100[style] * Math.min(100, density)) / 1000
+        : (pack.densityAt100[style] * Math.min(100, density)) / 1000
     ),
     rhythm,
   };
@@ -1999,7 +2026,7 @@ export function transformText(
         ? CONTRAST_SLOTS.workplace
         : null;
   const collected = applyCallbacks(
-    lineTokens.map((tokens, i) => collectLineCandidates(tokens, lineOptions[i], rand)),
+    analyzed.map(({ collect }, i) => collect(lineOptions[i], rand)),
     persona,
     rhythm.rand
   );
@@ -2022,6 +2049,7 @@ export function transformText(
       appliedPersona: persona,
       detectedTheme: analysis.theme.id,
       detectedStyle: style,
+      detectedLanguage,
     },
   };
 }

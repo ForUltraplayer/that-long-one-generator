@@ -1,11 +1,15 @@
 /**
  * @file src/engine/types.ts
- * @brief Shared types for the auto-mode Korean emoji meme transformation engine.
+ * @brief Shared types for the auto-mode Korean and Japanese emoji meme transformation engine.
  */
 
 export type StyleId = 'madness' | 'promo' | 'hype' | 'mild';
 
 export type StyleMode = 'auto' | StyleId;
+
+export type Language = 'ko' | 'ja';
+
+export type LanguageMode = 'auto' | Language;
 
 export interface CustomRule {
   id: string;
@@ -17,6 +21,8 @@ export interface TransformOptions {
   seed?: number;
   customRules?: readonly CustomRule[];
   style?: StyleMode;
+  /** Conversion language; `auto` (default) decides from the input alone. */
+  language?: LanguageMode;
   density?: number;
   enablePuns?: boolean;
   splitWords?: boolean;
@@ -31,6 +37,8 @@ export interface TransformStats {
   appliedPersona: string;
   detectedTheme: string;
   detectedStyle: StyleId;
+  /** Language the text was converted as: the requested one, or the detected one in `auto` mode. */
+  detectedLanguage: Language;
 }
 
 export interface TransformResult {
@@ -77,4 +85,5 @@ export interface InputAnalysis {
   rhetoric: RhetoricId | null;
   style: StyleId;
   persona: string;
+  detectedLanguage: Language;
 }

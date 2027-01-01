@@ -46,6 +46,19 @@ export interface DocumentPlan {
   parallels: readonly ParallelGroup[];
 }
 
+/** Language-specific marks that the document analysis looks for. */
+export interface DocumentRules {
+  isSentenceEnd: (token: TextToken, next: TextToken | undefined) => boolean;
+  isInterjection: (token: TextToken) => boolean;
+  isEmphaticWord: (word: string) => boolean;
+  question: RegExp;
+  emphaticStop: RegExp;
+  comma: RegExp;
+  clauseBreak: RegExp;
+  sentenceBreak: RegExp;
+  parallelHead: RegExp;
+}
+
 /** Two or more questions in a row, with the syllables they span. */
 export interface QuestionRun {
   keys: readonly string[];
@@ -96,25 +109,33 @@ function scoreSpec(input: string): number {
 /**
  * Picks the genre whose cues exceed its threshold by the widest ratio, or null for ordinary prose.
  */
-export function detectRhetoric(input: string): RhetoricProfile | null {
+export function rankRhetoric(
+  input: string,
+  profiles: Readonly<Record<RhetoricId, RhetoricProfile>>,
+  specScore: number
+): RhetoricProfile | null {
   const ranked = RHETORIC_PRIORITY.map((id) => {
-    const profile = RHETORIC_PROFILES[id];
+    const profile = profiles[id];
     const hits = profile.cues.filter(([pattern]) => pattern.test(input));
     const score = hits.reduce((sum, [, weight]) => sum + weight, 0);
     const anchored = profile.anchor?.test(input) ?? true;
     return { profile, ratio: anchored && hits.length >= 2 ? score / profile.threshold : 0 };
   })
-    .concat({ profile: RHETORIC_PROFILES.spec, ratio: Math.min(1, scoreSpec(input)) })
+    .concat({ profile: profiles.spec, ratio: Math.min(1, specScore) })
     .filter((entry) => entry.ratio >= 1)
     .sort((a, b) => b.ratio - a.ratio);
   return ranked[0]?.profile ?? null;
+}
+
+export function detectRhetoric(input: string): RhetoricProfile | null {
+  return rankRhetoric(input, RHETORIC_PROFILES, scoreSpec(input));
 }
 
 /**
  * Matches a laughter, crying, screaming, or sweating cue the writer already typed.
  */
 export function findInterjection(token: TextToken): InterjectionRule | undefined {
-  if (token.type === 'space' || splitGraphemes(token.value).some(isEmojiGrapheme)) {
+  if (token.type === 'space' || token.isAddress || splitGraphemes(token.value).some(isEmojiGrapheme)) {
     return undefined;
   }
   return INTERJECTION_RULES.find((rule) => rule.pattern.test(token.value));
@@ -137,7 +158,23 @@ function isSentenceEnd(token: TextToken, next: TextToken | undefined): boolean {
   );
 }
 
-function findFinalStart(lines: readonly (readonly TextToken[])[], flat: readonly FlatToken[]): number {
+export const KOREAN_RULES: DocumentRules = {
+  isSentenceEnd,
+  isInterjection: (token) => findInterjection(token) !== undefined,
+  isEmphaticWord: (word) => EMPHATIC_RE.test(word) || isEmphaticAbsolute(word),
+  question: /\?/,
+  emphaticStop: /[!?]/,
+  comma: /,/,
+  clauseBreak: /[,.!?;:…/]/,
+  sentenceBreak: /[.!?;:…]/,
+  parallelHead: /[가-힣]/,
+};
+
+function findFinalStart(
+  lines: readonly (readonly TextToken[])[],
+  flat: readonly FlatToken[],
+  rules: DocumentRules
+): number {
   const lastWord = flat.map((t) => t.value.type).lastIndexOf('word');
   const startAfter = (isBoundary: (i: number) => boolean): number => {
     for (let i = lastWord; i > 0; i -= 1) {
@@ -151,17 +188,20 @@ function findFinalStart(lines: readonly (readonly TextToken[])[], flat: readonly
     (i) =>
       flat[i].line !== flat[i - 1].line ||
       // Casual Korean often ends a sentence with `ㅋㅋㅋ`, `ㅠㅠ`, or `;;` instead of a period.
-      (flat[i - 1].value.type !== 'word' && findInterjection(flat[i - 1].value) !== undefined) ||
-      isSentenceEnd(flat[i - 1].value, lines[flat[i].line][flat[i].token])
+      (flat[i - 1].value.type !== 'word' && rules.isInterjection(flat[i - 1].value)) ||
+      rules.isSentenceEnd(flat[i - 1].value, lines[flat[i].line][flat[i].token])
   );
   const syllables = flat.slice(sentence).reduce((sum, t) => sum + tokenSyllables(t.value), 0);
   if (syllables <= FINAL_SENTENCE_MAX_SYLLABLES) {
     return sentence;
   }
-  return Math.max(sentence, startAfter((i) => flat[i - 1].value.value.includes(',')));
+  return Math.max(sentence, startAfter((i) => rules.comma.test(flat[i - 1].value.value)));
 }
 
-function findQuestionRuns(lines: readonly (readonly TextToken[])[]): readonly QuestionRun[] {
+function findQuestionRuns(
+  lines: readonly (readonly TextToken[])[],
+  rules: DocumentRules
+): readonly QuestionRun[] {
   const runs: QuestionRun[] = [];
   let keys: string[] = [];
   let syllables = 0;
@@ -180,12 +220,12 @@ function findQuestionRuns(lines: readonly (readonly TextToken[])[]): readonly Qu
       if (token.type === 'word') {
         openWords = true;
         pending += tokenSyllables(token);
-      } else if (token.type === 'punct' && token.value.includes('?')) {
+      } else if (token.type === 'punct' && rules.question.test(token.value)) {
         keys.push(refKey(line, ti));
         syllables += pending;
         pending = 0;
         openWords = false;
-      } else if (isSentenceEnd(token, tokens[ti + 1])) {
+      } else if (rules.isSentenceEnd(token, tokens[ti + 1])) {
         flush();
         openWords = false;
       }
@@ -219,7 +259,10 @@ export function scaleQuestionRuns(
   );
 }
 
-function findParallels(lines: readonly (readonly TextToken[])[]): readonly ParallelGroup[] {
+function findParallels(
+  lines: readonly (readonly TextToken[])[],
+  rules: DocumentRules
+): readonly ParallelGroup[] {
   let stopped = false;
   const clauses = lines
     .flatMap((tokens, line) => {
@@ -227,8 +270,8 @@ function findParallels(lines: readonly (readonly TextToken[])[]): readonly Paral
       tokens.forEach((value, token) => {
         if (value.type === 'word') {
           parts[parts.length - 1].words.push({ line, token, value });
-        } else if (value.type !== 'space' && /[,.!?;:…/]/.test(value.value)) {
-          parts.push({ words: [], afterStop: /[.!?;:…]/.test(value.value) });
+        } else if (value.type !== 'space' && !value.isAddress && rules.clauseBreak.test(value.value)) {
+          parts.push({ words: [], afterStop: rules.sentenceBreak.test(value.value) });
         }
       });
       // A newline does not erase the stop before it, and `ㅋㅋㅋ` closes a casual sentence too.
@@ -236,7 +279,7 @@ function findParallels(lines: readonly (readonly TextToken[])[]): readonly Paral
       const open = parts[parts.length - 1];
       stopped =
         (open.words.length === 0 && open.afterStop) ||
-        (last !== undefined && last.type !== 'word' && findInterjection(last) !== undefined);
+        (last !== undefined && last.type !== 'word' && rules.isInterjection(last));
       return parts;
     })
     .filter((clause) => clause.words.length > 0);
@@ -247,7 +290,7 @@ function findParallels(lines: readonly (readonly TextToken[])[]): readonly Paral
     const head = clauses[i + 1].words[0].value.value;
     // The first member may open mid-clause: `오늘부로 나의 X, 나의 Y`.
     const at = clauses[i].words.map((word) => word.value.value).lastIndexOf(head);
-    if (at < 0 || clauses[i + 1].afterStop || !/[가-힣]/.test(head)) {
+    if (at < 0 || clauses[i + 1].afterStop || !rules.parallelHead.test(head)) {
       i += 1;
       continue;
     }
@@ -277,7 +320,8 @@ function findParallels(lines: readonly (readonly TextToken[])[]): readonly Paral
 export function planDocument(
   input: string,
   lines: readonly (readonly TextToken[])[],
-  rhetoric: RhetoricId | null
+  rhetoric: RhetoricId | null,
+  rules: DocumentRules = KOREAN_RULES
 ): DocumentPlan {
   // Long runs such as `ㅋㅋㅋㅋㅋㅋ` or repeated emojis must not turn a one-liner into a long text.
   const visibleChars = splitGraphemes(input.replace(/\s+/g, '')).filter(
@@ -295,7 +339,7 @@ export function planDocument(
     totalSyllables += syllables;
     return start;
   });
-  const finalIndex = findFinalStart(lines, flat);
+  const finalIndex = findFinalStart(lines, flat, rules);
   return {
     paced: visibleChars >= PACING_MIN_CHARS,
     lineStarts,
@@ -308,12 +352,11 @@ export function planDocument(
         .slice(finalIndex)
         .some(
           ({ value }) =>
-            (value.type === 'punct' && /[!?]/.test(value.value)) ||
-            findInterjection(value) !== undefined ||
-            (value.type === 'word' &&
-              (EMPHATIC_RE.test(value.value) || isEmphaticAbsolute(value.value)))
+            (value.type === 'punct' && rules.emphaticStop.test(value.value)) ||
+            rules.isInterjection(value) ||
+            (value.type === 'word' && rules.isEmphaticWord(value.value))
         ),
-    questionRuns: findQuestionRuns(lines),
-    parallels: findParallels(lines),
+    questionRuns: findQuestionRuns(lines, rules),
+    parallels: findParallels(lines, rules),
   };
 }
