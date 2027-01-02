@@ -44,6 +44,7 @@ export interface RhythmState {
   rand: () => number;
   motifsUsed: number;
   interjections: number;
+  pastHourglassesUsed: number;
   /** Rounding remainder per zone, so short lines still add up to the curve. */
   carry: Record<PacingZone, number>;
 }
@@ -59,6 +60,7 @@ export interface LineOptions {
   theme: ThemeProfile;
   rhetoric: RhetoricId | null;
   dict: MemeDict;
+  cueText: string;
   signature: readonly string[];
   customRules: readonly CustomRule[];
   pack: LanguagePack;

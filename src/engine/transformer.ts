@@ -198,6 +198,53 @@ const ONE_SYL_VERB_RE = new RegExp(
   `^(${Object.keys(ONE_SYLLABLE_VERBS).join('|')})(?=${VERB_ENDING_PATTERN})`
 );
 
+const ONE_SYL_AUX_TAIL =
+  '(?:주(?:다|고|면|며|지|세|셔|시|소서|라|자|는|니|네|게|기|려|겠)[가-힣]*|준(?:다|다고|다니|다면|다며|데|지|걸)?|줄(?:까|까요|래|래요|게|게요|지)?|줘(?:요|서|도|야|라)?|줬[가-힣]*|보(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠)[가-힣]*|본(?:다|다고|다니|다면|다며|데|지|걸)?|볼(?:까|까요|래|래요|게|게요|지)?|봐(?:요|서|도|야|라)?|봤[가-힣]*|가(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠|는다)[가-힣]*|간(?:다|다고|다니|다면|다며|데|지|걸)?|갈(?:까|까요|래|래요|게|게요|지)?|갔[가-힣]*|오(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠)[가-힣]*|온(?:다|다고|다니|다면|다며|데|지|걸)?|올(?:까|까요|래|래요|게|게요|지)?|와(?:요|서|도|야|라)?|왔[가-힣]*|먹(?:$|다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠|어|었|으|은|을|는다|더라|던|나|냐|소서|히|혀|혔|힌|힐)[가-힣]*|두(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠)[가-힣]*|둔(?:다|다고|다니|다면|다며|데|지|걸)?|둘(?:까|까요|래|래요|게|게요|지)?|둬(?:요|서|도|야|라)?|뒀[가-힣]*|놓(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠|아|았|으|는다)[가-힣]*|놔(?:요|서|도|야|라)?|놨[가-힣]*|내(?:다|고|면|며|지|세|셔|시|라|자|는|니|네|게|기|려|겠|는다)[가-힣]*|낸(?:다|다고|다니|다면|다며|데|지|걸)?|낼(?:까|까요|래|래요|게|게요|지)?|냈[가-힣]*|버리[가-힣]*|버려[가-힣]*|버렸[가-힣]*|버린[가-힣]*|버릴[가-힣]*|치우[가-힣]*|치워[가-힣]*|치웠[가-힣]*|치운[가-힣]*|치울[가-힣]*|당기[가-힣]*|당겨[가-힣]*|당겼[가-힣]*|당긴[가-힣]*|당길[가-힣]*|채[가-힣]*|챘[가-힣]*|챈[가-힣]*|챌[가-힣]*|들(?:어|었|고|면|다|지|자|기|게|어간|어온)[가-힣]*|끌[가-힣]*|넣[가-힣]*|대(?:다|고|면|지|는|니|네|자|게|기|려|겠)[가-힣]*|댄[가-힣]*|댈[가-힣]*|댔[가-힣]*|빠지[가-힣]*|빠져[가-힣]*|빠졌[가-힣]*|빠진[가-힣]*|빠질[가-힣]*|지(?:다|고|면|며|지|는|니|네|게|기|려|겠|는다)|진(?:다|다고|다니|다면|다며|데|지|걸)?|질(?:까|까요|래|래요|게|게요|지)?|져(?:요|서|도|야)?|졌[가-힣]*)';
+
+const VALID_ONE_SYL_VERB_TAIL_RE = new RegExp(
+  `^(?:(?:으?(?:시|셔|셨|십))?(?:았|었|였)?(?:겠)?(?:(?:아|어|여)(?:요|서(?:요|는|도)?|도(?:요)?|야(?:지|죠|만|돼|되|겠(?:다|어|어요|네|네요|지|죠|군|구나))?|라(?:고|며|면|니|도)?|다(?:가|니)?|${ONE_SYL_AUX_TAIL})?|다(?:가|고|고는|고도|고요|니|니까|면|며|면서|네|네요|던|더라|더라면|더라고|더라도|든|든지|마는|만)?|고(?:요|서|서는|서도|도|는|만|자|나|나서|야|말고)?|는(?:데|데도|데요|지|지도|지는|지만|가|가요|걸|걸요|구나|군|군요|다|다고|다니|다면|다며|다네|대로|듯|듯이|바|편|척|체)?|지(?:요|만|만은|도|는|를|를요|말고|않[가-힣]*|못[가-힣]*)?|으?(?:면(?:서(?:요|는|도)?)?|며(?:요)?|니(?:까(?:요)?|라)?|나(?:요|봐|보다)?|려(?:고|고요|면|며|나|니|는|던|다|다가|줘|줘요|줬[가-힣]*|주[가-힣]*)?|리(?:라|요|까)?)|네(?:요)?|노라|누나|느냐|느니|느라(?:고)?|던(?:가|가요|데|데요|지|걸)?|더(?:라(?:고(?:요)?|구(?:요)?|도|면|니(?:까)?|는)?|니(?:까(?:요)?)?|군(?:요)?|구나|냐|뇨)?|을(?:까|까요|래|래요|게|게요|지|지도|수록|뿐|터|텐데|테니|테니까|걸|걸요|만|만큼|듯|듯이)?|은(?:데|데도|데요|지|지도|가|가요|걸|걸요|채|듯|듯이|만|만큼)?|자(?:고|고요|마자|면|며|니|는|네|꾸나)?|죠|세(?:요)?|소(?:서)?|시오|십시오|습니다|습니까|습디다|도다|도(?:요)?|든(?:지|가|요)?|거(?:든|든요|나|늘|니|라|려니|니와|야|예요|에요)?|게(?:요|끔|나|서|도|는|만)?|기(?:요|는|도|를|만|에|에는|에도|로|로는|라도|야|보다|까지|부터|조차|마저|나|라도|가)?|긴|길|냐(?:고|고요|며|면|니|는)?)|시(?:오|고|면|며|지|는|는데|니|네|나|자|게|기|던|더라|다|려|겠|소서)?)$`
+);
+
+const JWI_VERB_RE =
+  /^쥐(?:고|어|며|었|는|자|니|면|게|다|던|려|지|시|셔|셨|십|세|겠|네|죠|거|라)/;
+const JWI_GRASP_PREV_RE =
+  /(?:손에|손으로|양손에|양손으로|두손에|두손으로|한손에|한손으로|꽉|힘껏|단단히|꼭|검을|칼을|창을|활을|무기를|지팡이를|자루를|손잡이를|주먹을|주먹에|멱살을|고삐를)$/;
+const JWI_MOUSE_NEXT_RE =
+  /^(?:동물|포유류|설치류|해충|야행성|치즈|고양이|쥐덫|구멍|굴|꼬리|작고|작은|작다|귀엽|귀여|무섭|무서|더럽|더러|싫|빠르|빠른|많|살|산다|숨|도망|찍찍|번식|병균|전염|곡식|먹이|천적|잡아먹)/;
+const JWI_CRAMP_NEXT_RE =
+  /^(?:났|난다|나서|날|나면|나고|나는|나네|나겠|나버|나지|내려|풀렸|풀리|풀어|올라)/;
+const JWI_CRAMP_PREV_RE = /(?:다리에|종아리에|발에|발바닥에|허벅지에|팔에|손에|근육에)$/;
+const SWORD_TOPIC_NEXT_RE =
+  /^(?:날카롭|날카로|부러지|부러졌|부러져|부러진|부러질|뽑|휘두르|휘둘렀|휘둘러|베(?:다|고|며|면|는|니|네|지|자|어|었|려|겠|던|더라|기|게|여|였)|벴|벤(?:다|다고|데|지)?|빛나|빛났|빛난|빛날|무겁|무거|길다|길고|길어|길었|길지|예리|녹슬|번뜩|무기(?:다|이다|였다|입니다|야|예요|에요|고|라|지|네|죠|군|구나))/;
+const PORRIDGE_FOOD_PREV_RE =
+  /(?:전복|호박|단호박|팥|야채|소고기|쇠고기|닭|흰|쌀|콩|깨|잣|참치|새우|굴|버섯|흑임자|미음|뜨거운|따뜻한|따끈한|식은|한\s?그릇|아침|환자|병원)$/;
+const PORRIDGE_FOOD_NEXT_RE =
+  /^(?:맛있|맛없|식었|식어|식는|식기|식히|먹|끓|뜨겁|뜨거|따뜻|따끈|고소|담백|부드럽|부드러|넘어가|좋아|나왔|나오)/;
+const HAIR_SALON_RE =
+  /미용실|미용|파마(?!산)|펌|염색(?!체)|탈색|단발(?!성)|장발|앞머리|뒷머리|생머리|곱슬머리|머리숱|머리결|머릿결|머리카락|샴푸|린스|트리트먼트|드라이기|이발|헤어(?!지|졌|진|질|져|짐)|커트/;
+const SWORD_COMPOUND_CUE =
+  '(?<![가-힣])(?:보팔검|(?:장검|성검|마검|단검|대검|보검|명검|쌍검)(?![색사증토정찰역진문수열출]))';
+const COMBAT_HEAD_RE = new RegExp(
+  `괴수|요괴|괴물|${SWORD_COMPOUND_CUE}|칼날|죽이(?!$|[^가-힣])|죽였|죽여|죽인|베어|베고|벤|베었|참수|전투|전쟁|검을|칼을|칼로|검으로`
+);
+const FIREWORKS_RE = /불꽃놀이|불꽃축제|불꽃쇼|폭죽|밤하늘/;
+const FLAME_NEXT_RE = /^(?:같은|처럼|같이|타|타오|튀|뿜|이글|눈|일|번지)/;
+const FIREWORKS_NEXT_RE = /^(?:터지|터졌|터뜨|터트|쇼|축제|놀이)/;
+const HAIR_LOCAL_PREV_RE =
+  /^(?:긴|짧은|단발|곱슬|생|검은|노란|빨간|하얀|흰|갈색|금발|흑발)$/;
+const HAIR_LOCAL_NEXT_RE =
+  /^(?:자르|잘랐|잘라|자를|자른|감(?:고|아|았|는|을|으|자|기|다|네|지|면|며|려|겠|던|더라)|스타일|깎|깎았|깎고|빗|빗고|말리|말려|묶|묶고|묶었|기르|길러|다듬|숱|결|카락)/;
+const HEAD_PAIN_NEXT_RE = /^(?:아프|아파|아팠|아픈|지끈|깨질|터질|핑|어지러|복잡|터지)/;
+const HEAD_THINK_NEXT_RE = /^(?:쓰|써|썼|쓸|쓴|굴리|굴려|좋|나쁘|똑똑)/;
+const BITING_PREV_RE =
+  /(?:턱으로|턱에|이로|이빨로|이빨에|입으로|입에|송곳니로|주둥이로|부리로|꽉|세게|힘껏|덥석|콱)$/;
+const BITING_MULGO_RE = /^물(?:고(?:서|도|는)?|었[가-힣]*|며|면|면서|다)$/;
+const ANGI_VERB_TAIL_RE =
+  /^(?:$|다|고|며|면|면서|는|는데|지|지만|게|기|니|니까|나|네|냐|자|거라|거|던|더라|려|리|소서|세|시|셔|셨|십|습|도|든|어|었|요)/;
+const ANGI_KEYS: ReadonlySet<string> = new Set(['안기', '안겨', '안겼', '안긴', '안길']);
+const ANGI_ABSTRACT_PREV_RE =
+  /(?:패배|충격|기쁨|승리|실망|고통|아픔|상처|선물|우승|감동|좌절|공포|불안|피해|손실|굴욕|역전|희망|절망|슬픔|분노|눈물|웃음|행복|기적|영광|수치|타격|고배|모욕)(?:을|를|만|도|까지|조차|마저|이나)?$/;
+
 const TWO_TOKEN_MOM_RE =
   /^몸(?:은|는|이|가|을|를|의|도|만|에게|한테|께|으로|로|까지|부터|조차|마저)?$/;
 
@@ -218,7 +265,7 @@ const NUMBER_WORD_RE = /^(\d[\d,]*(?:\.\d+)?)/;
 const PRICE_UNIT_RE = /^(?:만|억)?(?:원|달러|엔|%)/;
 const KEYCAP_COUNTER_RE = /^(?:회|시간|개|번|명|배|차|단계|종|가지|일|개월|주|년|살|점)/;
 const AN_NEG_BLOCK_RE =
-  /^안(?:경|녕|개|정|전|내|주|기(?!쁘|뻐|뻤|쁜|쁨|대)|쪽|방|부|심|타|락|위|식|마|장|과|면|도|목|치|배|건|보|팎|에(?:서|는|도)?|으로(?:는|도)?|의|이(?:라|야|다)?|을|은|만|까지|부터)/;
+  /^안(?:경|녕|개|정|전|내|주|기(?!쁘|뻐|뻤|쁜|쁨|대)|겨|겼|긴|길(?!어|었)|고(?:$|서|도|는|만)|쪽|방|부|심|타|락|위|식|마|장|과|면|도|목|치|배|건|보|팎|에(?:서|는|도)?|으로(?:는|도)?|의|이(?:라|야|다)?|을|은|만|까지|부터)/;
 const SPATIAL_AN_NEXT_NOUN_RE =
   /^(?:온도|공기|분위기|상황|냄새|소리|빛|풍경|모습|구석|곳곳|사람|물건|전부|모두|물|불|쪽|밖|팎|기온|습도|조명|인테리어|구조|공간|바닥|벽|천장|좌석|객실|내부)(?:들)?(?:은|는|이|가|을|를|의|에|에서|도|만|까지|부터|으로|로|와|과|랑|이나|나|조차|마저|뿐|처럼|보다)?$/;
 const SPATIAL_AN_CONTAINER_RE =
@@ -256,6 +303,7 @@ function toKoreanCueText(input: string): string {
 
 const THEME_WORD_INITIAL_KEYWORDS: ReadonlySet<string> = new Set([
   '자첫', '자둘', '자셋', '자첫자막', '관크', '중블', '종일반', '총막', '막공', '첫공', '캐슷',
+  '장검', '성검', '마검', '보검', '명검', '단검', '대검', '쌍검', '검사',
 ]);
 
 const STANDALONE_NOUN_KEYS: ReadonlySet<string> = new Set(['오글', '넘버', '오케', '페어', '첫공']);
@@ -295,6 +343,22 @@ function countOccurrences(text: string, keyword: string): number {
       continue;
     }
     if (THEME_WORD_INITIAL_KEYWORDS.has(keyword) && idx > 0 && isHangulSyllable(text[idx - 1])) {
+      pos = idx + keyword.length;
+      continue;
+    }
+    if (hasUnrelatedTail(text.slice(idx), keyword, keyword.length)) {
+      pos = idx + keyword.length;
+      continue;
+    }
+    if (
+      keyword === '검사' &&
+      (/^(?:하|해|했|할|한|함|받|결과|소견|수치|대상|비용|예약|항목|키트|청|장|관|원)/.test(
+        text.slice(idx + keyword.length)
+      ) ||
+        /(?:체력|건강|혈액|소변|시력|청력|정밀|종합|안전|품질|보안|성능)\s*$/.test(
+          text.slice(0, idx)
+        ))
+    ) {
       pos = idx + keyword.length;
       continue;
     }
@@ -458,6 +522,12 @@ function isBlockedInnerMatch(word: string, start: number, end: number): boolean 
     return true;
   }
   if (sub.endsWith('취소') && word.slice(end).startsWith('표')) {
+    return true;
+  }
+  if (sub === '죽이' && start > 0 && end === word.length) {
+    return true;
+  }
+  if (sub === '머리' && start > 0 && /(?:글|말|책|줄|표|들|날)$/.test(word.slice(0, start))) {
     return true;
   }
   return hasUnrelatedTail(word, sub, end);
@@ -1097,6 +1167,48 @@ function isKoHomographBlocked(key: string, word: string, prevWord: string, nextV
   if (key === '배우' && /^배우(?:자|러|고|는|려|기|게|지|면|며|다|니|네|던|시|셔|신|실|십|겠)/.test(word)) {
     return true;
   }
+  if (
+    (key === '죽이' && word === '죽이') ||
+    (key === '죽' &&
+      (word === '죽이' ||
+        (/^죽(?:을|은|이|도|만|에|으로)?$/.test(word) &&
+          (PORRIDGE_FOOD_PREV_RE.test(prevWord) || PORRIDGE_FOOD_NEXT_RE.test(nextValue)))))
+  ) {
+    return true;
+  }
+  if (
+    key === '쥐' &&
+    ((JWI_VERB_RE.test(word) && !(word === '쥐는' && JWI_MOUSE_NEXT_RE.test(nextValue))) ||
+      (/^쥐(?:가|도|만)?$/.test(word) && JWI_CRAMP_NEXT_RE.test(nextValue)) ||
+      JWI_CRAMP_PREV_RE.test(prevWord))
+  ) {
+    return true;
+  }
+  if (
+    key === '검' &&
+    word.startsWith('검은') &&
+    !(word === '검은' && SWORD_TOPIC_NEXT_RE.test(nextValue))
+  ) {
+    return true;
+  }
+  if (
+    key === '턱' &&
+    (word === '턱'
+      ? prevWord === '한' || /^(?:없|막히|막혔|막혀|걸리|걸렸|걸려|하니|하고|내려놓|앉|놓)/.test(nextValue)
+      : /^턱(?:없이|걸이|밑|시도|하고|하니)/.test(word))
+  ) {
+    return true;
+  }
+  if (
+    key === '품' &&
+    ((word === '품이' && /^(?:들|드|든|듭|많이|적게|크게)/.test(nextValue)) ||
+      ((word === '품을' || word === '품') && /^(?:팔|들|드|든|듭)/.test(nextValue)))
+  ) {
+    return true;
+  }
+  if (key === '숨' && /^돌(?:리|려|렸|릴|린)/.test(nextValue)) {
+    return true;
+  }
   return false;
 }
 
@@ -1184,6 +1296,17 @@ function isBlockedContextDictKey(
   if (key === '퇴근길') {
     return /(?:직장|회사|야근|사무실|출근|칼퇴|업무)$/.test(prevWord);
   }
+  if (key === '안기' && !ANGI_VERB_TAIL_RE.test(word.slice(2))) {
+    return true;
+  }
+  if (
+    ANGI_KEYS.has(key) &&
+    (/(?:을|를)$/.test(prevWord) ||
+      ANGI_ABSTRACT_PREV_RE.test(prevWord) ||
+      (key === '안겨' && /^안겨(?:주|줘|줬|준|줄)/.test(word)))
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -1200,6 +1323,13 @@ function collectLineCandidates(
   const isPromo = style === 'promo';
   const isHype = style === 'hype';
   const isMild = style === 'mild';
+  const lineCueText = toKoreanCueText(tokens.map((t) => t.value).join(''));
+  const isHairSalonLine = HAIR_SALON_RE.test(lineCueText);
+  const isCombatHeadLine = COMBAT_HEAD_RE.test(lineCueText);
+  const isFireworksLine = FIREWORKS_RE.test(lineCueText);
+  const isHairSalonDoc = HAIR_SALON_RE.test(opts.cueText);
+  const isCombatHeadDoc = COMBAT_HEAD_RE.test(opts.cueText);
+  const isFireworksDoc = FIREWORKS_RE.test(opts.cueText);
 
   const candidates: SlotCandidate[] = [];
   const existingEmojiPositions: { pos: number; emoji: string }[] = [];
@@ -1689,6 +1819,28 @@ function collectLineCandidates(
         if (key === '종일' && w.startsWith('종일반')) {
           return false;
         }
+        if (
+          key === '불꽃' &&
+          (w.startsWith('불꽃놀이') ||
+            w.startsWith('불꽃축제') ||
+            w.startsWith('불꽃쇼') ||
+            isFireworksLine ||
+            isFireworksDoc ||
+            isCombatHeadLine ||
+            isCombatHeadDoc ||
+            FLAME_NEXT_RE.test(nextValue) ||
+            FIREWORKS_NEXT_RE.test(nextValue))
+        ) {
+          return false;
+        }
+        if (
+          key === '물어' &&
+          (w.startsWith('물어뜯') ||
+            (w.startsWith('물어') &&
+              /(?:턱으로|이빨로|송곳니로|주둥이로|부리로|입으로|덥석|콱)$/.test(prevWord)))
+        ) {
+          return false;
+        }
         if (idx === 0) {
           return true;
         }
@@ -1772,8 +1924,27 @@ function collectLineCandidates(
       /(?:않|못하|못했|못할|없다|없어|없음|없었|없네|없지|없고|아니)/.test(w);
     const hasUsableDict = (key: string, end: number): boolean =>
       Object.hasOwn(dict, key) && !isBlockedContextDictKey(key, w, end, prevWord, nextWords);
+    const isGraspJwi =
+      (JWI_VERB_RE.test(w) || /^쥔(?:다|지|게|고|채)?$/.test(w)) &&
+      JWI_GRASP_PREV_RE.test(prevWord);
     if (isBuying) {
       firstHit = null;
+    } else if (isGraspJwi) {
+      pushCandidate(1, 0, 1, '✊', 86, 'word', {
+        coreKey: '쥐다',
+        emojiPool: ['✊'],
+        noClimaxStack: true,
+      });
+      blockWordFallback = true;
+    } else if (/^돌(?:리|려|렸|릴|린)/.test(w) && /^숨(?:을|도|만|은|이|좀)?$/.test(prevWord)) {
+      firstHit = { key: '숨돌리', start: 0, end: Math.min(2, n), score: 86 };
+    } else if (BITING_MULGO_RE.test(w) && BITING_PREV_RE.test(prevWord)) {
+      pushCandidate(Math.min(2, n), 0, Math.min(2, n), '🦷', 86, 'word', {
+        coreKey: '물고',
+        emojiPool: ['🦷'],
+        noClimaxStack: true,
+      });
+      blockWordFallback = true;
     } else if (w === '화가' && /^(?:나|났|난|날|내)/.test(nextValue)) {
       firstHit = { key: '화나', start: 0, end: 2, score: 86 };
     } else if (isApologySagwa) {
@@ -1832,7 +2003,37 @@ function collectLineCandidates(
     }
 
     for (const hit of semanticHits) {
-      const pool = dict[hit.key];
+      let pool = dict[hit.key];
+      if (hit.key === '머리') {
+        if (HEAD_PAIN_NEXT_RE.test(nextValue)) {
+          pool = ['🤯', '🤕'];
+        } else if (HEAD_THINK_NEXT_RE.test(nextValue)) {
+          pool = ['🧠'];
+        } else if (
+          !isCombatHeadLine &&
+          (HAIR_LOCAL_PREV_RE.test(prevWord) || HAIR_LOCAL_NEXT_RE.test(nextValue))
+        ) {
+          pool = ['💇'];
+        } else if (isHairSalonLine && !isCombatHeadLine) {
+          pool = ['💇'];
+        } else if (isCombatHeadLine) {
+          pool = ['🗣️', '🧠'];
+        } else if (isHairSalonDoc && !isCombatHeadDoc) {
+          pool = ['💇'];
+        } else if (isCombatHeadDoc) {
+          pool = ['🗣️', '🧠'];
+        }
+      } else if (hit.key === '불꽃') {
+        if (FLAME_NEXT_RE.test(nextValue)) {
+          pool = ['🔥'];
+        } else if (
+          isFireworksLine ||
+          FIREWORKS_NEXT_RE.test(nextValue) ||
+          (isFireworksDoc && !isCombatHeadLine)
+        ) {
+          pool = ['🎆'];
+        }
+      }
       const picked = pickWeightedEmoji(pool, rand);
       const boost = isHype && HYPE_INTENSIFIERS.has(hit.key) ? 90 : hit.score;
       pushCandidate(hit.end, hit.start, hit.end, picked, boost, 'word', {
@@ -1974,13 +2175,30 @@ function collectLineCandidates(
             verbStem === '주' &&
             /^주(?:세요|시기|시면|시|신|셨|실|십|셔)/.test(w) &&
             /(?:해|아|어|여|게)$/.test(prevWord);
+          const isMagazineJapji =
+            verbStem === '잡' &&
+            (/^잡지(?:가|에|에서|의|로|랑|와|처럼|보다|까지|부터|들|책|사)/.test(w) ||
+              (/^잡지(?:는|도|를)?$/.test(w) && !/^(?:마|말|못|않)/.test(nextValue)));
           const pool = ONE_SYLLABLE_VERBS[verbStem];
-          if (pool && !isBlockedJa && !isAuxJu && !isNegatedPositive(verbStem)) {
+          const hasValidTail = VALID_ONE_SYL_VERB_TAIL_RE.test(w.slice(verbStem.length));
+          if (
+            pool &&
+            hasValidTail &&
+            !isBlockedJa &&
+            !isAuxJu &&
+            !isMagazineJapji &&
+            !isNegatedPositive(verbStem)
+          ) {
             const pickedVerb =
               verbStem === '웃' && ['detective', 'villain', 'vampire', 'obsession'].includes(theme.id)
                 ? '😏'
                 : pickOne(pool, rand);
-            pushCandidate(verbStem.length, 0, verbStem.length, pickedVerb, 68, 'word', {
+            const verbScore =
+              verbStem === '잡' && w === '잡지' && (nextValue === '못' || nextValue === '않')
+                ? 80
+                : 68;
+            pushCandidate(verbStem.length, 0, verbStem.length, pickedVerb, verbScore, 'word', {
+              emojiPool: pickedVerb === '😏' ? ['😏'] : pool,
               noClimaxStack: true,
             });
           }
@@ -2075,7 +2293,7 @@ function collectLineCandidates(
         }
       }
 
-      const dashMatch = w.match(/^같(?=은)|^정도로(?=는)|^뺏(?=어)/);
+      const dashMatch = w.match(/^정도로(?=는)|^뺏(?=어)/);
       if (dashMatch && dashMatch.index !== undefined && n > 1) {
         const pos = dashMatch.index + dashMatch[0].length;
         pushCandidate(pos, pos, pos, '➖', 28, 'grammar', {
@@ -2102,7 +2320,12 @@ function collectLineCandidates(
             !existingEmojiPositions.some(
               (existing) =>
                 Math.abs(c.syllablePos - existing.pos) < 9 &&
-                c.repeatCheckEmojis.includes(existing.emoji)
+                (c.repeatCheckEmojis.includes(existing.emoji) ||
+                  (c.kind === 'word' &&
+                    (c.emojiPool?.some((em) =>
+                      extractCheckEmojis(em, persona).includes(existing.emoji)
+                    ) ??
+                      false)))
             )
         );
   return {
@@ -2155,6 +2378,9 @@ function applyCallbacks(
         anchors.set(c.coreKey, c.emoji);
         return { ...c, score: c.score + 4, recurring: true, isFirstUse: true };
       }
+      if (c.emojiPool !== undefined && !c.emojiPool.includes(anchor)) {
+        return c;
+      }
       const others = (c.emojiPool ?? []).filter((emoji) => emoji !== anchor);
       const emoji = others.length === 0 || rand() < CALLBACK_RATE ? anchor : pickOne(others, rand);
       return emoji === c.emoji
@@ -2201,6 +2427,18 @@ function applyParallels(
     const aligned = heads.map((ref) =>
       at(ref).find((c) => lead && c.kind === lead.kind && c.offset === lead.offset)
     );
+    const hasWordHead = heads.some((ref) => at(ref).some((c) => c.kind === 'word'));
+    if (!opts.pack.insertOnly && hasWordHead) {
+      if (
+        !lead ||
+        !aligned.every(Boolean) ||
+        aligned.some(
+          (c) => c !== undefined && c.emojiPool !== undefined && !c.emojiPool.includes(lead.emoji)
+        )
+      ) {
+        continue;
+      }
+    }
     heads.forEach((ref, i) => {
       const c = aligned[i];
       replaceAt(
@@ -2326,13 +2564,25 @@ function transformLine(
   const maxGap = Math.round(maxGapAt100[style] / d ** 1.3);
   const ellipsisCap = Math.min(2, Math.max(1, Math.ceil(totalSyllables / 150)));
 
+  const isHourglassCandidate = (c: SlotCandidate): boolean =>
+    c.ornamentKey === 'past_hourglass' ||
+    c.repeatCheckEmojis.includes('⏳') ||
+    splitGraphemes(c.emoji).includes('⏳');
+
   const canSelect = (
     chosenList: readonly SlotCandidate[],
     c: SlotCandidate,
     dist: number,
     repeatWindow: number
   ): boolean => {
-    if (c.ornamentKey === 'past_hourglass') {
+    if (!insertOnly && isHourglassCandidate(c)) {
+      if (
+        rhythm.pastHourglassesUsed >= 1 ||
+        chosenList.some((u) => isHourglassCandidate(u))
+      ) {
+        return false;
+      }
+    } else if (c.ornamentKey === 'past_hourglass') {
       if (
         chosenList.some(
           (u) =>
@@ -2467,7 +2717,10 @@ function transformLine(
       }
       // A keyword whose emoji was just used nearby takes another reading instead of going silent.
       const readings =
-        c.emojiPool && c.score >= 86 && !c.recurring && !c.priority
+        c.emojiPool &&
+        c.score >= 86 &&
+        (!c.recurring || (!insertOnly && splitGraphemes(c.emoji).includes('⏳'))) &&
+        !c.priority
           ? [c, ...c.emojiPool.filter((e) => e !== c.emoji).map((e) => withEmoji(c, e, persona))]
           : [c];
       const pick = readings.find((reading) => canSelect(chosen, reading, minDist, 9));
@@ -2626,6 +2879,9 @@ function transformLine(
   }
 
   // Pass 5: Render tokens
+  if (!insertOnly && selected.some((c) => isHourglassCandidate(c))) {
+    rhythm.pastHourglassesUsed += 1;
+  }
   let out = tokens
     .map((token, ti) =>
       renderToken(
@@ -2741,6 +2997,7 @@ export function transformText(
     rand: createPrng((seed ^ RHYTHM_SEED_SALT) >>> 0),
     motifsUsed: 0,
     interjections: 0,
+    pastHourglassesUsed: splitGraphemes(input).filter((g) => g === '⏳').length,
     carry: { opening: 0, middle: 0, climax: 0 },
   };
   rhythm.interjections = Math.floor(rhythm.rand() * 4);
@@ -2761,6 +3018,7 @@ export function transformText(
     theme,
     rhetoric,
     dict: mergedDict,
+    cueText,
     signature: theme.id === 'fallback' ? [] : theme.beats.slice(0, 3),
     customRules,
     pack,

@@ -1566,3 +1566,507 @@ describe('negative-prefix, attached-negation, and post-negation antonym collisio
     }
   });
 });
+
+describe('Item 216: KO homonym/suffix fixes and combat/fantasy/body vocabulary (101 seeds)', () => {
+  const seeds = Array.from({ length: 101 }, (_, i) => i);
+
+  const assertIdempotentAndClean = (source: string, seed: number): string => {
+    const once = transformText(source, { language: 'ko', seed });
+    const twice = transformText(once.text, { language: 'ko', seed });
+    expect(twice.text, `pass2 idempotency [${source}] seed ${seed}`).toBe(once.text);
+    const cleaned = removeEmojipasta(once.text, { language: 'ko' });
+    expect(
+      splitGraphemes(cleaned.text).filter(isEmojiGrapheme),
+      `leftover emoji [${source}] seed ${seed}: ${cleaned.text}`
+    ).toEqual([]);
+    expect(cleaned.text.replace(/[^가-힣0-9]/g, ''), `text loss [${source}] seed ${seed}`).toBe(
+      source.replace(/[^가-힣0-9]/g, '')
+    );
+    const remPass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(remPass2.text, `remover pass2 [${source}] seed ${seed}`).toBe(cleaned.text);
+    expect(remPass2.removedCount, `remover pass2 count [${source}] seed ${seed}`).toBe(0);
+    return once.text;
+  };
+
+  it('fixes homonym, suffix, split, flame, head, and multi-line past-tense regressions', () => {
+    const jwiVerbs = ['쥐고', '쥐어', '쥐며', '쥐었다', '쥔', '쥐는', '쥐자', '쥐니', '쥐면', '쥐게'];
+    const nunaEndings = [
+      '휘통 치누나',
+      '바람이 불어 가누나',
+      '봄이 오누나',
+      '꽃이 피누나',
+      '강물이 흐르누나',
+      '해가 지누나',
+      '멀리 보누나',
+      '이름을 부르누나',
+      '높이 뛰누나',
+    ];
+    const gataForms = ['같은 생각이다', '같다', '같아 보인다', '같고 다르다'];
+    const flameCases = ['불꽃 같은 눈을 번뜩였다', '불꽃이 타오른다', '불꽃 튀는 대결'];
+    const combatHeadCases = [
+      '괴수의 머리를 베어냈다',
+      '머리를 들고 외쳤다',
+      '머리가 아프다',
+      '머리를 쓰다',
+    ];
+    const archaicPoem =
+      '바람이 불었네\n구름이 있었도다\n어둠이 걷혔느냐\n별빛이 빛났다네';
+
+    for (const seed of seeds) {
+      const swordGrasp = assertIdempotentAndClean('그는 보팔검을 손에 쥐고 앞으로 나섰다', seed);
+      expect(swordGrasp, `swordGrasp seed ${seed}`).toMatch(/보팔검(?:⚔️|🗡️)/u);
+      expect(swordGrasp, `swordGrasp grasp seed ${seed}`).toContain('쥐✊고');
+      expect(swordGrasp, `swordGrasp mouse seed ${seed}`).not.toMatch(/[🐭🐀🐁]/u);
+
+      for (const verb of jwiVerbs) {
+        const out = assertIdempotentAndClean(verb, seed);
+        expect(out, `jwi verb ${verb} seed ${seed}`).not.toMatch(/[🐭🐀🐁]/u);
+      }
+
+      for (const line of nunaEndings) {
+        const out = assertIdempotentAndClean(line, seed);
+        expect(out, `nuna ending ${line} seed ${seed}`).not.toContain('💁');
+      }
+
+      for (const line of gataForms) {
+        const out = assertIdempotentAndClean(line, seed);
+        expect(out, `gata ${line} seed ${seed}`).not.toContain('➖');
+      }
+
+      for (const line of flameCases) {
+        const out = assertIdempotentAndClean(line, seed);
+        expect(out, `flame ${line} seed ${seed}`).toContain('불꽃🔥');
+        expect(out, `flame minus ${line} seed ${seed}`).not.toContain('➖');
+        expect(out, `flame fireworks ${line} seed ${seed}`).not.toContain('🎆');
+      }
+
+      const slayer = assertIdempotentAndClean('그는 괴수를 죽이고 머리를 가지고 돌아왔다', seed);
+      expect(slayer, `slayer monster seed ${seed}`).toMatch(/괴수(?:👹|🐉)/u);
+      expect(slayer, `slayer kill seed ${seed}`).toMatch(/죽이(?:🔪|💀)/u);
+      expect(slayer, `slayer head seed ${seed}`).toMatch(/머리(?:🧠|🗣️)/u);
+      expect(slayer, `slayer no salon seed ${seed}`).not.toMatch(/[💇💆]/u);
+
+      for (const line of combatHeadCases) {
+        const out = assertIdempotentAndClean(line, seed);
+        expect(out, `head no salon ${line} seed ${seed}`).not.toMatch(/[💇💆]/u);
+        if (line.includes('아프다')) {
+          expect(out, `headache ${line} seed ${seed}`).toMatch(/머리(?:🤯|🤕)/u);
+        } else {
+          expect(out, `head safe ${line} seed ${seed}`).toMatch(/머리(?:🧠|🗣️)/u);
+        }
+      }
+
+      const yokaiWarn = assertIdempotentAndClean('잡아요괴를 조심하라', seed);
+      expect(yokaiWarn, `yokai split seed ${seed}`).not.toContain('잡✊아');
+      expect(yokaiWarn, `yokai icon seed ${seed}`).toMatch(/요괴(?:👹|👾)/u);
+      expect(yokaiWarn, `warn icon seed ${seed}`).toMatch(/조심(?:⚠️|👀)/u);
+
+      const unknownName = assertIdempotentAndClean('잡아돌이가 나타났다', seed);
+      expect(unknownName, `unknownName split seed ${seed}`).not.toContain('잡✊아');
+
+      const poemOut = assertIdempotentAndClean(archaicPoem, seed);
+      const hourglassCount = splitGraphemes(poemOut).filter((g) => g === '⏳').length;
+      expect(hourglassCount, `poem hourglass cap seed ${seed}: ${poemOut}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('maps combat, fantasy, weapon, body, and warning vocabulary across 101 seeds', () => {
+    const positiveCases: readonly [string, RegExp, RegExp?][] = [
+      ['칼날이 쓱싹 번뜩였다', /칼날(?:⚔️|🗡️)/u],
+      ['장검을 뽑아 들었다', /장검(?:⚔️|🗡️)/u],
+      ['성검이 빛났다', /성검(?:⚔️|✨)/u],
+      ['마검이 울렸다', /마검(?:⚔️|😈)/u],
+      ['단검을 품었다', /단검🗡️/u],
+      ['대검을 휘둘렀다', /대검(?:⚔️|🗡️)/u],
+      ['보검을 바쳤다', /보검(?:⚔️|🗡️)/u],
+      ['명검을 얻었다', /명검(?:⚔️|🗡️)/u],
+      ['쌍검을 들었다', /쌍검⚔️/u],
+      ['검을 뽑았다', /검(?:⚔️)/u],
+      ['검이 부러졌다', /검(?:⚔️)/u],
+      ['검의 날이 섰다', /검(?:⚔️)/u],
+      ['검으로 베었다', /검(?:⚔️)/u],
+      ['턱으로 물고 발톱으로 할퀼 것이니', /턱(?:😬|🦴).*물고(?:🦷|💢).*발톱(?:🐾|🦅).*할퀼(?:🐾|💢)/u, /[🐟💧]/u],
+      ['이로 물고 놓지 않았다', /물고🦷/u, /[🐟💧]/u],
+      ['턱으로 물어뜯었다', /턱(?:😬|🦴).*물어뜯(?:🦷|💢)/u, /물💧어/u],
+      ['내 품에 안기거라', /품(?:🫂|🤗).*안기(?:🫂|🤗)/u],
+      ['품으로 돌아왔다', /품(?:🫂|🤗)/u],
+      ['희망을 품다', /품다(?:🫂|🤗)/u],
+      ['꿈을 품고', /품고(?:🫂|🤗)/u],
+      ['뜻을 품어', /품어(?:🫂|🤗)/u],
+      ['숲을 헤매다', /헤매(?:🧭|😵‍💫)/u],
+      ['눈을 부라리며', /부라리(?:👁️|😠)/u],
+      ['숨을 돌리며', /돌리(?:😮‍💨|💨)/u, /🫁/u],
+      ['잠시 숨돌리다', /숨돌리(?:😮‍💨|💨)/u, /🫁/u],
+    ];
+    for (const seed of seeds) {
+      for (const [text, expected, banned] of positiveCases) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `vocab [${text}] seed ${seed} -> ${out}`).toMatch(expected);
+        if (banned) {
+          expect(out, `vocab banned [${text}] seed ${seed} -> ${out}`).not.toMatch(banned);
+        }
+      }
+    }
+  });
+
+  it('preserves everyday Korean counterexamples and blocks homonym leaks across 101 seeds', () => {
+    const expectedCases: readonly [string, RegExp, RegExp?][] = [
+      ['생쥐', /생쥐(?:🐁|🐀)/u],
+      ['집쥐', /집쥐(?:🐭|🐁)/u],
+      ['쥐가 나왔다', /쥐(?:🐀|🐭|🐁)/u],
+      ['쥐를 잡았다', /쥐(?:🐀|🐭|🐁)/u],
+      ['쥐새끼', /쥐새끼(?:🐭|🐁)/u],
+      ['쥐처럼', /쥐(?:🐀|🐭|🐁)/u],
+      ['친누나', /친누나💁/u],
+      ['큰누나', /큰누나💁/u],
+      ['작은누나', /작은누나💁/u, /작은🤏누나/u],
+      ['사촌누나', /사촌누나💁/u],
+      ['누나가 왔다', /누나💁/u],
+      ['친언니', /친언니💁/u],
+      ['큰오빠', /큰오빠🙋/u],
+      ['미용실에서 머리 잘랐다', /머리💇/u],
+      ['머리 감았다', /머리💇/u],
+      ['머리 스타일이 좋다', /머리💇/u],
+      ['긴 머리', /머리💇/u],
+      ['머리숱이 많다', /머리숱💇/u],
+      ['머리결이 좋다', /머리결💇/u],
+      ['머리카락이 길다', /머리카락💇/u],
+      ['불꽃놀이 보러 가자', /불꽃놀이🎆/u, /🔥불꽃🌹/u],
+      ['물고기가 헤엄친다', /물고기(?:🐟|🐡|🐠|🦈)/u, /🦷/u],
+      ['물을 마시다', /물💧을/u, /🦷/u],
+      ['잡아라', /잡✊/u],
+      ['잡고 있다', /잡✊/u],
+      ['잡았다', /잡✊/u],
+      ['잡아', /잡✊/u],
+      ['잡혀갔다', /잡혀✊/u],
+      ['잡아먹었다', /잡✊/u],
+    ];
+    const blockedCases: readonly [string, RegExp][] = [
+      ['검색하다', /(?:⚔️|🗡️)/u],
+      ['검사하다', /(?:⚔️|🗡️)/u],
+      ['검증하다', /(?:⚔️|🗡️)/u],
+      ['검토하다', /(?:⚔️|🗡️)/u],
+      ['검정색', /(?:⚔️|🗡️)/u],
+      ['검은 고양이', /(?:⚔️|🗡️)/u],
+      ['검찰청', /(?:⚔️|🗡️)/u],
+      ['검역소', /(?:⚔️|🗡️)/u],
+      ['건강검진', /(?:⚔️|🗡️)/u],
+      ['검문소', /(?:⚔️|🗡️)/u],
+      ['검수하다', /(?:⚔️|🗡️)/u],
+      ['검열하다', /(?:⚔️|🗡️)/u],
+      ['정보검색', /(?:⚔️|🗡️)/u],
+      ['적성검사', /(?:⚔️|🗡️)/u],
+      ['대장검사', /(?:⚔️|🗡️)/u],
+      ['실명검증', /(?:⚔️|🗡️)/u],
+      ['대검찰청', /(?:⚔️|🗡️)/u],
+      ['제품 품질이 좋다', /[🫂🤗]/u],
+      ['품절이다', /[🫂🤗]/u],
+      ['제품에 하자가 있다', /[🫂🤗]/u],
+      ['상품으로 교환했다', /[🫂🤗]/u],
+      ['물품을 받았다', /[🫂🤗]/u],
+      ['작품이 훌륭하다', /[🫂🤗]/u],
+      ['부품의 가격', /[🫂🤗]/u],
+      ['품목 확인', /[🫂🤗]/u],
+      ['명품 신품 중고품', /[🫂🤗]/u],
+      ['기념품 생필품 소모품', /[🫂🤗]/u],
+      ['화장품 식료품 의약품', /[🫂🤗]/u],
+      ['교환품 반품', /[🫂🤗]/u],
+      ['품위와 품격', /[🫂🤗]/u],
+      ['턱없이 부족하다', /[😬🦴]/u],
+      ['문턱을 넘었다', /[😬🦴]/u],
+      ['턱걸이 연습', /[😬🦴]/u],
+      ['한턱 쏘다', /[😬🦴]/u],
+      ['한 턱 내다', /[😬🦴]/u],
+      ['턱밑까지 왔다', /[😬🦴]/u],
+      ['숨이 턱 막히다', /[😬🦴]/u],
+    ];
+    for (const seed of seeds) {
+      for (const [text, expected, banned] of expectedCases) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `counterexample [${text}] seed ${seed} -> ${out}`).toMatch(expected);
+        if (banned) {
+          expect(out, `counterexample banned [${text}] seed ${seed} -> ${out}`).not.toMatch(banned);
+        }
+      }
+      for (const [text, banned] of blockedCases) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `blocked [${text}] seed ${seed} -> ${out}`).not.toMatch(banned);
+      }
+    }
+  });
+
+  it('keeps all 32 Astra R1 appendix inputs strictly idempotent across 101 seeds', () => {
+    const appendixInputs: readonly string[] = [
+      '머리가 아프다 머리가 아프다',
+      '죽였느냐 죽었다',
+      '괴수의 머리 머리',
+      '머리가 아프다 머리도 아프다',
+      '머리가 아프고 머리가 아프다',
+      '머리가 아프다 또 머리가 아프다',
+      '머리가 아프다 머리가 아프다!',
+      '머리가 아프다 머리가 아프다\n기뮳었네\n낄코쳤다네',
+      '죽였느냐 죽었다\n있었도다\n기뮳었네\n낄코쳤다네',
+      '죽였느냐 죽었다\n있었도다\n기뮳었네',
+      '죽였느냐 죽었다\n있었도다\n기뮳었네\n낄코쳤다네⏳',
+      '죽였느냐 죽었다\n⏳ 있었도다\n기뮳었네\n낄코쳤다네',
+      '죽였다 죽었다',
+      '죽이고 죽었다',
+      '죽이고 나도 죽었다',
+      '죽였다가 죽었다',
+      '죽였는데 죽었다',
+      '죽였느냐 이미 죽었다',
+      '죽였느냐 모두 죽었다',
+      '죽였느냐 그가 죽었다',
+      '괴수의 머리와 머리',
+      '괴수의 머리를 머리 위에',
+      '머리가 아프다 너무 머리가 아프다',
+      '죽였느냐 죽었느냐',
+      '죽였느냐 죽었다고',
+      '죽이는 자도 죽었다',
+      '죽이고 죽는다',
+      '죽이고 죽어라',
+      '죽였느냐 아니면 죽었느냐',
+      '죽이고 죽는 싸움',
+      '머리 머리 머리',
+      '⏳ 죽였느냐 죽었다',
+    ];
+    for (const seed of seeds) {
+      for (const input of appendixInputs) {
+        assertIdempotentAndClean(input, seed);
+      }
+    }
+  });
+
+  it('restores 1-syllable verb inflections and guards magazine 잡지 across 101 seeds', () => {
+    const restoredVerbs: readonly [string, RegExp][] = [
+      ['먹었으면', /먹(?:🍽️|😋)/u],
+      ['죽었으면', /죽(?:🔪|💀)/u],
+      ['잡았으니', /잡✊/u],
+      ['먹더라고요', /먹(?:🍽️|😋)/u],
+      ['보더라고요', /보👀/u],
+      ['자더라고요', /자😴/u],
+      ['쓰더라고요', /쓰✍️/u],
+      ['타더라고요', /타🚗/u],
+      ['잡아준다', /잡✊/u],
+      ['먹어본다', /먹(?:🍽️|😋)/u],
+      ['죽어간다', /죽(?:🔪|💀)/u],
+      ['잡아낸다', /잡✊/u],
+      ['잡아먹히다', /잡✊/u],
+      ['잡아놨다', /잡✊/u],
+    ];
+    const magazineNouns = [
+      '잡지',
+      '월간 잡지를 읽었다',
+      '잡지가 재미있다',
+      '잡지는 여기 있다',
+      '잡지에 실렸다',
+    ];
+    const negativeJapji = ['잡지 마', '잡지 못한다', '잡지 않는다'];
+    for (const seed of seeds) {
+      for (const [text, expected] of restoredVerbs) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `restored verb [${text}] seed ${seed} -> ${out}`).toMatch(expected);
+      }
+      for (const text of magazineNouns) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `magazine [${text}] seed ${seed} -> ${out}`).not.toContain('잡✊지');
+      }
+      for (const text of negativeJapji) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `neg verb [${text}] seed ${seed} -> ${out}`).toContain('잡✊지');
+      }
+    }
+  });
+
+  it('fixes Astra R1 homonym, polysemy, cross-line context, and theme regressions across 101 seeds', () => {
+    const blockedCases: readonly [string, RegExp][] = [
+      ['전복죽이 맛있다', /[🔪💀]/u],
+      ['죽이 식었다', /[🔪💀]/u],
+      ['단발성 행사', /💇/u],
+      ['염색체', /💇/u],
+      ['머리를 감싸다', /💇/u],
+      ['머리말', /(?:🧠|🗣️|💇)/u],
+      ['글머리', /(?:🧠|🗣️|💇)/u],
+      ['머리맡', /(?:🧠|🗣️|💇)/u],
+      ['패배를 안기다', /(?:🫂|🤗|안❌)/u],
+      ['충격을 안겼다', /(?:🫂|🤗|안❌)/u],
+      ['기쁨을 안겨주다', /(?:🫂|🤗|안❌)/u],
+      ['안겨', /안❌/u],
+      ['안겼다', /안❌/u],
+      ['품에 안고', /안❌/u],
+      ['품이 든다', /[🫂🤗]/u],
+      ['품을 들였다', /[🫂🤗]/u],
+      ['턱하고 놓았다', /[😬🦴]/u],
+      ['쥐가 났다', /[🐭🐀🐁]/u],
+      ['검은 고양이', /(?:⚔️|🗡️)/u],
+    ];
+    const expectedCases: readonly [string, RegExp, RegExp?][] = [
+      ['헤어지고 머리가 아프다', /머리(?:🤯|🤕)/u, /💇/u],
+      ['파마산 치즈를 먹고 머리가 아프다', /머리(?:🤯|🤕)/u, /💇/u],
+      ['진단검사 후 머리를 잘랐다', /머리💇/u, /(?:⚔️|🗡️)/u],
+      ['쥐는 동물이다', /쥐(?:🐀|🐭|🐁)는/u],
+      ['쥐가 나왔다', /쥐(?:🐀|🐭|🐁)/u],
+      ['검은 날카롭다', /검⚔️은/u],
+      ['불꽃이 터졌다', /불꽃🎆이/u, /🌹/u],
+    ];
+    const fallbackThemeInputs = [
+      '현장검증',
+      '정보검색',
+      '실명검증',
+      '진단검사',
+      '신체검사',
+      '완성검사',
+    ];
+    for (const input of fallbackThemeInputs) {
+      expect(analyzeInput(input, 'ko').theme.id, `theme [${input}]`).toBe('fallback');
+    }
+    for (const seed of seeds) {
+      for (const [text, banned] of blockedCases) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `r1 blocked [${text}] seed ${seed} -> ${out}`).not.toMatch(banned);
+      }
+      for (const [text, expected, banned] of expectedCases) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `r1 expected [${text}] seed ${seed} -> ${out}`).toMatch(expected);
+        if (banned) {
+          expect(out, `r1 expected banned [${text}] seed ${seed} -> ${out}`).not.toMatch(banned);
+        }
+      }
+      const headLines = assertIdempotentAndClean(
+        '괴수의 머리\n미용실에서 머리 잘랐다',
+        seed
+      ).split('\n');
+      expect(headLines[0], `cross-line head line0 seed ${seed}`).toMatch(/머리(?:🗣️|🧠)/u);
+      expect(headLines[0], `cross-line head line0 no salon seed ${seed}`).not.toContain('💇');
+      expect(headLines[1], `cross-line head line1 seed ${seed}`).toContain('머리💇');
+
+      const flameLines = assertIdempotentAndClean('불꽃놀이\n불꽃 같은 눈', seed).split('\n');
+      expect(flameLines[0], `cross-line flame line0 seed ${seed}`).toContain('불꽃놀이🎆');
+      expect(flameLines[1], `cross-line flame line1 seed ${seed}`).toContain('불꽃🔥');
+      expect(flameLines[1], `cross-line flame line1 no fireworks seed ${seed}`).not.toContain('🎆');
+    }
+  });
+
+  it('caps combined semantic and past-tense ⏳ at 1 per document across all 9 inputs and 101 seeds', () => {
+    const capInputs: readonly string[] = [
+      '종말이 왔다\n있었도다\n죽였느냐\n기뮳었네\n낄코쳤다네',
+      '종말\n있었도다',
+      '종말\n있었도다\n죽였느냐\n기뮳었네',
+      '있었도다\n종말',
+      '⏳\n종말',
+      '⏳\n종말\n있었도다\n죽였느냐\n기뮳었네',
+      '종말\n⏳\n있었도다\n죽였느냐\n기뮳었네',
+      '있었도다\n죽였느냐\n기뮳었네\n낄코쳤다네\n종말',
+      '종말\n종말',
+    ];
+    for (const seed of seeds) {
+      for (const input of capInputs) {
+        const out = assertIdempotentAndClean(input, seed);
+        const hourglassCount = splitGraphemes(out).filter((g) => g === '⏳').length;
+        expect(
+          hourglassCount,
+          `hourglass cap [${input.replaceAll('\n', '\\n')}] seed ${seed}: ${out}`
+        ).toBeLessThanOrEqual(1);
+        if (input === '⏳\n종말' || input === '종말\n종말') {
+          expect(out, `jongmal fallback [${input.replaceAll('\n', '\\n')}] seed ${seed}`).toMatch(
+            /종말☄️|종🔔말🐴/u
+          );
+        }
+      }
+    }
+  });
+
+  it('fixes Astra R2 parallel pass-2, cross-line context, 검은 predicate, and 잡지 short-input regressions across 101 seeds', () => {
+    const parallelCases: readonly string[] = [
+      '쥐가 나왔다\n쥐가 났다',
+      '쥐가 났다\n쥐가 나왔다',
+      '쥐는 동물이다\n쥐는 손이다',
+      '쥐가 도망갔다\n쥐가 났다',
+      '쥐가 나타났다\n쥐가 났다',
+      '검은 고양이\n검은 날카롭다',
+      '검은 날카롭다\n검은 고양이',
+      '검은 고양이\n검은 무겁다',
+      '검은 고양이\n검은 무기다',
+      '검은 고양이\n검은 빛났다',
+      '검은 옷\n검은 날카롭다',
+      '검은 고양이\n검은 칼날',
+      '검은 고양이\n검은 베개',
+      '검은 고양이\n검은 장검',
+      '검은 고양이\n검은 전설',
+    ];
+    for (const seed of seeds) {
+      for (const input of parallelCases) {
+        const out = assertIdempotentAndClean(input, seed);
+        const [line0, line1] = out.split('\n');
+        if (input === '쥐가 나왔다\n쥐가 났다' || input === '쥐는 동물이다\n쥐는 손이다') {
+          expect(line0, `parallel [${input.replaceAll('\n', '\\n')}] l0 seed ${seed}`).toMatch(
+            /[🐭🐀🐁]/u
+          );
+          expect(line1, `parallel [${input.replaceAll('\n', '\\n')}] l1 seed ${seed}`).not.toMatch(
+            /[🐭🐀🐁]/u
+          );
+        } else if (input === '쥐가 났다\n쥐가 나왔다') {
+          expect(line0, `parallel [${input.replaceAll('\n', '\\n')}] l0 seed ${seed}`).not.toMatch(
+            /[🐭🐀🐁]/u
+          );
+          expect(line1, `parallel [${input.replaceAll('\n', '\\n')}] l1 seed ${seed}`).toMatch(
+            /[🐭🐀🐁]/u
+          );
+        } else if (input === '검은 고양이\n검은 날카롭다' || input === '검은 고양이\n검은 무기다') {
+          expect(line0, `parallel [${input.replaceAll('\n', '\\n')}] l0 seed ${seed}`).not.toMatch(
+            /(?:⚔️|🗡️)/u
+          );
+          expect(line1, `parallel [${input.replaceAll('\n', '\\n')}] l1 seed ${seed}`).toContain(
+            '검⚔️은'
+          );
+        } else if (input === '검은 날카롭다\n검은 고양이') {
+          expect(line0, `parallel [${input.replaceAll('\n', '\\n')}] l0 seed ${seed}`).toContain(
+            '검⚔️은'
+          );
+          expect(line1, `parallel [${input.replaceAll('\n', '\\n')}] l1 seed ${seed}`).not.toMatch(
+            /(?:⚔️|🗡️)/u
+          );
+        } else if (
+          input === '검은 고양이\n검은 칼날' ||
+          input === '검은 고양이\n검은 베개' ||
+          input === '검은 고양이\n검은 장검' ||
+          input === '검은 고양이\n검은 전설'
+        ) {
+          expect(line0, `parallel [${input.replaceAll('\n', '\\n')}] l0 seed ${seed}`).not.toContain(
+            '검⚔️은'
+          );
+          expect(line1, `parallel [${input.replaceAll('\n', '\\n')}] l1 seed ${seed}`).not.toContain(
+            '검⚔️은'
+          );
+        }
+      }
+
+      const [hairL0, hairL1] = assertIdempotentAndClean('머리 감았다\n머리 아프다', seed).split('\n');
+      expect(hairL0, `cross-line hair l0 seed ${seed}`).toContain('머리💇');
+      expect(hairL1, `cross-line hair l1 seed ${seed}`).toMatch(/머리(?:🤯|🤕)/u);
+      expect(hairL1, `cross-line hair l1 no salon seed ${seed}`).not.toContain('💇');
+
+      const [fireL0, fireL1] = assertIdempotentAndClean('불꽃이 터졌다\n불꽃이 튀었다', seed).split('\n');
+      expect(fireL0, `cross-line fire l0 seed ${seed}`).toContain('불꽃🎆이');
+      expect(fireL1, `cross-line fire l1 seed ${seed}`).toContain('불꽃🔥이');
+      expect(fireL1, `cross-line fire l1 no fireworks seed ${seed}`).not.toContain('🎆');
+
+      for (const nonWeapon of ['검은 베개', '검은 베레모']) {
+        const out = assertIdempotentAndClean(nonWeapon, seed);
+        expect(out, `black noun [${nonWeapon}] seed ${seed}`).not.toMatch(/(?:⚔️|🗡️)/u);
+      }
+      for (const weapon of ['검은 날카롭다', '검은 무기다', '검은 무겁다', '검은 빛났다']) {
+        const out = assertIdempotentAndClean(weapon, seed);
+        expect(out, `black sword [${weapon}] seed ${seed}`).toContain('검⚔️은');
+      }
+
+      const japjiMot = assertIdempotentAndClean('잡지 못', seed);
+      expect(japjiMot, `잡지 못 seed ${seed}`).toContain('잡✊지');
+      expect(japjiMot, `잡지 못 neg seed ${seed}`).toContain('못❌');
+
+      const japjiAn = assertIdempotentAndClean('잡지 않', seed);
+      expect(japjiAn, `잡지 않 seed ${seed}`).toContain('잡✊지');
+      expect(japjiAn, `잡지 않 neg seed ${seed}`).toContain('않❌');
+    }
+  });
+});
