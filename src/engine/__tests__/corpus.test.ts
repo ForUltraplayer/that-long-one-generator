@@ -5,6 +5,7 @@ import { isEmojiGrapheme, isHangulSyllable, splitGraphemes, tokenize } from '../
 import { planDocument } from '../rhetoric';
 import { removeEmojipasta } from '../remover';
 import { analyzeInput, transformText } from '../transformer';
+import type { StyleId } from '../types';
 
 const SPEC =
   '신규 영웅 스펙 정리: 체력 5,200, 방어력 120, 공격력 +15%, 쿨타임 10초→8초, 치명타 확률 35%, 계수 1.5배 / 2.3배. 이 정도면 사기 아니냐?';
@@ -2067,6 +2068,463 @@ describe('Item 216: KO homonym/suffix fixes and combat/fantasy/body vocabulary (
       const japjiAn = assertIdempotentAndClean('잡지 않', seed);
       expect(japjiAn, `잡지 않 seed ${seed}`).toContain('잡✊지');
       expect(japjiAn, `잡지 않 neg seed ${seed}`).toContain('않❌');
+    }
+  });
+});
+
+describe('Item 217: KO loanword/kanji-button/comma fixes, multi-paragraph hourglass cap, and SF/research vocabulary (101 seeds)', () => {
+  const seeds = Array.from({ length: 101 }, (_, i) => i);
+
+  const assertIdempotentAndClean = (
+    source: string,
+    seed: number,
+    style: StyleId | 'auto' = 'auto'
+  ): string => {
+    const once = transformText(source, { language: 'ko', style, seed });
+    const twice = transformText(once.text, { language: 'ko', style, seed });
+    expect(twice.text, `pass2 idempotency [${source}] style=${style} seed=${seed}`).toBe(once.text);
+    const cleaned = removeEmojipasta(once.text, { language: 'ko' });
+    expect(
+      splitGraphemes(cleaned.text).filter(isEmojiGrapheme),
+      `leftover emoji [${source}] style=${style} seed=${seed}: ${cleaned.text}`
+    ).toEqual([]);
+    expect(
+      cleaned.text.replace(/[^가-힣0-9]/g, ''),
+      `text loss [${source}] style=${style} seed=${seed}`
+    ).toBe(source.replace(/[^가-힣0-9]/g, ''));
+    const remPass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(remPass2.text, `remover pass2 [${source}] style=${style} seed=${seed}`).toBe(
+      cleaned.text
+    );
+    expect(remPass2.removedCount, `remover pass2 count [${source}] style=${style} seed=${seed}`).toBe(
+      0
+    );
+    return once.text;
+  };
+
+  it('blocks 터널 loanword collisions while preserving Korean tunnel compounds', () => {
+    const blockedLoanwords = [
+      '이터널',
+      '이터널 캡슐',
+      '인터널',
+      '익스터널',
+      '매터널',
+      '패터널',
+      '프래터널',
+    ];
+    const validTunnels = [
+      '터널을 통과했다',
+      '지하터널을 지났다',
+      '해저터널로 이동했다',
+      '고속터널',
+      '철도터널',
+      '도로터널',
+      '산악터널',
+      '산터널',
+    ];
+    for (const seed of seeds) {
+      for (const text of blockedLoanwords) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `loanword [${text}] seed=${seed} -> ${out}`).not.toMatch(/[🚞🚇]/u);
+      }
+      for (const text of validTunnels) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `tunnel [${text}] seed=${seed} -> ${out}`).toMatch(/[🚞🚇]/u);
+        if (text.includes('해저터널')) {
+          expect(out, `해저터널 merman leak seed=${seed} -> ${out}`).not.toContain('🧜');
+        }
+      }
+    }
+  });
+
+  it('replaces 분리 and filters Japanese kanji square buttons across Korean outputs', () => {
+    const kanjiButtonRe = /[🈹🈷🈺🈶🈚🈯🈸🈳🈵🈴🉐🉑]/u;
+    const kanjiSamples = [
+      '분리된 구역',
+      '분리수거',
+      '분리하다',
+      '나눔 행사',
+      '나누기 연산',
+      '전체 일정',
+      '가득 채웠다',
+      '3개월 전',
+      '한달 동안',
+      '이익 실현',
+      '점수 획득',
+      '출입 허가',
+      '전석 매진',
+      '손가락으로 가리키다',
+    ];
+    for (const seed of seeds) {
+      for (const text of kanjiSamples) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `kanji button [${text}] seed=${seed} -> ${out}`).not.toMatch(kanjiButtonRe);
+      }
+      for (const text of ['분리된 구역', '분리수거', '분리하다']) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `분리 [${text}] seed=${seed} -> ${out}`).toMatch(/분리(?:✂️|🔀|↔️)/u);
+      }
+      expect(assertIdempotentAndClean('분리대', seed), `분리대 seed=${seed}`).toContain('분리대🚧');
+      expect(assertIdempotentAndClean('나누기 연산', seed), `나누기 seed=${seed}`).toContain('나누기➗');
+      expect(assertIdempotentAndClean('손가락으로 가리키다', seed), `가리키다 seed=${seed}`).toContain(
+        '가리키다🫵'
+      );
+    }
+  });
+
+  it('suppresses discourse exclamation/question emojis directly before comma or ellipsis', () => {
+    const pauseInputs = [
+      '그러나, 연구 개발로부터 시작됐다',
+      '하지만, 계획은 바뀌었다',
+      '그런데, 문이 열렸다',
+      '그렇지만, 포기하지 않았다',
+      '따라서, 조치가 필요하다',
+      '그러므로, 검증을 마쳤다',
+      '그러나… 침묵이 흘렀다',
+      '그러나... 답이 없었다',
+      '절대, 물러서지 않는다',
+      '왜, 갑자기 멈췄니?',
+    ];
+    for (const seed of seeds) {
+      for (const text of pauseInputs) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `pause punct [${text}] seed=${seed} -> ${out}`).not.toMatch(
+          /(?:‼️|❗|❓)[,….]/u
+        );
+      }
+      expect(assertIdempotentAndClean('그러나 우리는 계속 간다', seed), `그러나 seed=${seed}`).toContain(
+        '그러나‼️'
+      );
+      expect(
+        assertIdempotentAndClean('그러므로 우리는 준비한다', seed),
+        `그러므로 seed=${seed}`
+      ).toContain('그러므로‼️');
+    }
+  });
+
+  it('fixes 위험/위험성 and 과학/과학자/연구소 emojis without mid-word splits', () => {
+    for (const seed of seeds) {
+      const riskProp = assertIdempotentAndClean('위험성이 높다', seed);
+      expect(riskProp, `위험성 seed=${seed} -> ${riskProp}`).toMatch(/위험성(?:⚠️|🚨)이/u);
+      expect(riskProp, `위험성 bolt seed=${seed} -> ${riskProp}`).not.toContain('⚡');
+
+      for (const text of ['위험한 구역', '위험하다']) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `위험 [${text}] seed=${seed} -> ${out}`).toMatch(/(?:⚠️|🚨)/u);
+        expect(out, `위험 bolt [${text}] seed=${seed} -> ${out}`).not.toContain('⚡');
+      }
+
+      const sci = assertIdempotentAndClean('과학', seed);
+      expect(sci, `과학 seed=${seed} -> ${sci}`).toMatch(/과학(?:🔬|🧪)/u);
+      expect(sci, `과학 microbe seed=${seed} -> ${sci}`).not.toContain('🦠');
+
+      const scientist = assertIdempotentAndClean('과학자', seed);
+      expect(scientist, `과학자 seed=${seed} -> ${scientist}`).toMatch(/과학자(?:🧑‍🔬|🔬)/u);
+      expect(scientist, `과학자 microbe seed=${seed} -> ${scientist}`).not.toContain('🦠');
+
+      const lab = assertIdempotentAndClean('과학 연구소', seed);
+      expect(lab, `과학 연구소 seed=${seed} -> ${lab}`).toMatch(
+        /과학(?:🔬|🧪)\s+연구소(?:🔬|🧪|🏢)/u
+      );
+      expect(lab, `과학 연구소 microbe seed=${seed} -> ${lab}`).not.toContain('🦠');
+    }
+  });
+
+  it('caps ⏳ at 1 across multi-paragraph blank-line, hype, and climax documents', () => {
+    const multiParagraphs = [
+      '연구팀은 표본을 포획했습니다.\n\n관찰 기록이 확인되었습니다.\n\n표본이 탈출했고 이동했습니다.',
+      '연구팀은 표본을 포획했습니다.\r\n\r\n관찰 기록이 확인되었습니다.\r\n\r\n표본이 탈출했고 이동했습니다.',
+      '첫째로 기록했습니다.\n\n둘째로 작동했습니다.\n\n셋째로 확인되었습니다.\n\n넷째로 탈출했고 이동했습니다.\n\n다섯째로 정리했습니다.',
+    ];
+    const styles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'promo', 'hype', 'mild'];
+    const stackingCases: readonly [string, StyleId | 'auto'][] = [
+      ['언니 진짜 최애 웨이팅 너무 미쳤어요!', 'hype'],
+      ['이미 확인되었습니다.\n\n아직 진행되었습니다.', 'hype'],
+      ['세상이 끝난다.\n\n모든 것이 무너진다.\n\n드디어 종말이 왔다!', 'madness'],
+      ['세상이 끝난다.\n\n모든 것이 무너진다.\n\n드디어 종말이 왔다!', 'hype'],
+    ];
+
+    for (const seed of seeds) {
+      for (const text of multiParagraphs) {
+        for (const style of styles) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const count = splitGraphemes(out).filter((g) => g === '⏳').length;
+          expect(count, `multi-para ⏳ style=${style} seed=${seed} -> ${out}`).toBeLessThanOrEqual(
+            1
+          );
+        }
+      }
+      for (const [text, style] of stackingCases) {
+        const out = assertIdempotentAndClean(text, seed, style);
+        const count = splitGraphemes(out).filter((g) => g === '⏳').length;
+        expect(count, `stacking ⏳ style=${style} seed=${seed} -> ${out}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('adds SF/space/research vocabulary with strict homonym guards', () => {
+    const positiveVocab: readonly [string, RegExp][] = [
+      ['연구소', /연구소(?:🔬|🧪|🏢)/u],
+      ['연구실', /연구실(?:🔬|🧪|🏢)/u],
+      ['연구 개발', /연구(?:🔬|🧪)/u],
+      ['혹성', /혹성(?:🪐|🌍)/u],
+      ['행성', /행성(?:🪐|🌍)/u],
+      ['소행성', /행성(?:🪐|🌍)/u],
+      ['착륙했다', /착륙(?:🛬|🚀)/u],
+      ['이륙했다', /이륙(?:🛫|🚀)/u],
+      ['침략', /침략(?:👾|⚔️|🚨)/u],
+      ['침공', /침공(?:👾|⚔️|🚨)/u],
+      ['포획했다', /포획(?:🥅|🔒)/u],
+      ['워프했다', /워프(?:🌀|🚀)/u],
+      ['탈출했다', /탈출(?:🏃|🚨|🔓)/u],
+      ['캡슐', /캡슐(?:💊|🧪)/u],
+      ['영구 보존', /영구♾️\s+보존(?:🧊|🛡️|📦)/u],
+      ['영구적', /영구♾️/u],
+      ['영구 정지', /영구♾️/u],
+      ['영구 삭제', /영구♾️/u],
+      ['영구 결번', /영구♾️/u],
+      ['보존하다', /보존(?:🧊|🛡️|📦)/u],
+      ['최상층', /최상층(?:🔝|🏢)/u],
+      ['원생종', /원생종(?:👽|👾)/u],
+      ['외계인', /외계인(?:👽|👾)/u],
+      ['외계 문명', /외계(?:👽|👾)/u],
+      ['드림 투어', /드림(?:✨|🌟)\s+투어(?:🗺️|🚌)/u],
+      ['드림팀', /드림(?:✨|🌟)/u],
+      ['투어', /투어(?:🗺️|🚌)/u],
+    ];
+    const accidentPositives = [
+      '실험 사고',
+      '교통사고',
+      '대형 사고',
+      '안전사고',
+      '사고가 발생했다',
+      '사고로 인해',
+      '사고 현장',
+      '사고 처리',
+      '사고 예방',
+      '사고 수습',
+      '사건 사고',
+      '인명 사고',
+      '원전 사고',
+      '항공 사고',
+      '사고를 냈다',
+      '사고 치다',
+    ];
+    const accidentBlocked = [
+      '커피 사고',
+      '빵 사고',
+      '밥 사고',
+      '옷 사고',
+      '선물 사고',
+      '물건 사고',
+      '티켓 사고',
+      '책 사고',
+      '집 사고',
+      '과일을 사고',
+      '사고 싶다',
+      '사고 싶어',
+      '사고 나서',
+      '사고 왔다',
+      '사고 팔다',
+      '사고팔다',
+      '차 사고 싶다',
+      '차 사고 나서',
+      '차를 사고',
+      '사고력',
+      '사고방식',
+      '사고과정',
+      '사고전환',
+      '논리적 사고',
+      '비판적 사고',
+      '창의적 사고',
+      '자유로운 사고',
+      '긍정적 사고',
+      '사고의 전환',
+      '사고가 깊다',
+      '인사고과',
+      '무사고',
+    ];
+    const otherBlocked: readonly [string, RegExp][] = [
+      ['영구치', /♾️/u],
+      ['영구차', /♾️/u],
+      ['수영구', /♾️/u],
+      ['운영구조', /♾️/u],
+      ['말씀드림', /[✨🌟]/u],
+      ['감사드림', /[✨🌟]/u],
+      ['안내드림', /[✨🌟]/u],
+      ['전달드림', /[✨🌟]/u],
+      ['확인드림', /[✨🌟]/u],
+      ['부탁드림', /[✨🌟]/u],
+      ['연락드림', /[✨🌟]/u],
+      ['감사 드림', /[✨🌟]/u],
+      ['말씀 드림', /[✨🌟]/u],
+      ['안내 드림', /[✨🌟]/u],
+      ['유행성 감기', /[🪐🌍]/u],
+      ['진행성 질환', /[🪐🌍]/u],
+      ['평행성', /[🪐🌍]/u],
+      ['병행성', /[🪐🌍]/u],
+      ['보행성', /[🪐🌍]/u],
+      ['해외계좌', /[👽👾]/u],
+      ['해외계정', /[👽👾]/u],
+      ['국외계좌', /[👽👾]/u],
+      ['공연구역', /[🔬🧪]/u],
+      ['자연구조', /[🔬🧪]/u],
+      ['파워프레스', /[🌀🚀]/u],
+    ];
+
+    for (const seed of seeds) {
+      for (const [text, expected] of positiveVocab) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `sf vocab [${text}] seed=${seed} -> ${out}`).toMatch(expected);
+      }
+      for (const text of accidentPositives) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `accident [${text}] seed=${seed} -> ${out}`).toMatch(/(?:🚨|💥)/u);
+        if (text === '교통사고') {
+          expect(out, `교통사고 split seed=${seed} -> ${out}`).not.toContain('🚥');
+        }
+        if (text === '안전사고') {
+          expect(out, `안전사고 split seed=${seed} -> ${out}`).not.toContain('🦺');
+        }
+      }
+      for (const text of accidentBlocked) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `accident blocked [${text}] seed=${seed} -> ${out}`).not.toMatch(/(?:🚨|💥)/u);
+      }
+      for (const [text, banned] of otherBlocked) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `other blocked [${text}] seed=${seed} -> ${out}`).not.toMatch(banned);
+      }
+    }
+  });
+
+  it('isolates parallel two-line inputs across senses and stays strictly idempotent', () => {
+    const parallelCases: readonly [string, RegExp, RegExp | null, RegExp | null, RegExp][] = [
+      ['사고가 발생했다\n사고력이 좋다', /(?:🚨|💥)/u, null, /(?:🚨|💥)/u, /.*/u],
+      ['사고가 발생했다\n사고가 깊다', /(?:🚨|💥)/u, null, /(?:🚨|💥)/u, /.*/u],
+      ['사고 났다\n사고 싶다', /(?:🚨|💥)/u, null, /(?:🚨|💥)/u, /.*/u],
+      ['지하터널을 지났다\n이터널 캡슐', /[🚞🚇]/u, null, /[🚞🚇]/u, /캡슐(?:💊|🧪)/u],
+      ['드림 투어\n감사드림', /드림(?:✨|🌟)/u, null, /[✨🌟]/u, /.*/u],
+      ['영구 보존\n영구치 치료', /영구♾️/u, null, /♾️/u, /.*/u],
+      ['외계 행성\n해외계좌 확인', /외계(?:👽|👾).*행성(?:🪐|🌍)/u, null, /[👽👾]/u, /.*/u],
+    ];
+    for (const seed of seeds) {
+      for (const [input, l0Expected, l0Banned, l1Banned, l1Expected] of parallelCases) {
+        const out = assertIdempotentAndClean(input, seed);
+        const [line0, line1] = out.split('\n');
+        expect(line0, `parallel l0 [${input.replaceAll('\n', '\\n')}] seed=${seed}`).toMatch(
+          l0Expected
+        );
+        if (l0Banned) {
+          expect(line0, `parallel l0 banned [${input.replaceAll('\n', '\\n')}] seed=${seed}`).not.toMatch(
+            l0Banned
+          );
+        }
+        if (l1Banned) {
+          expect(line1, `parallel l1 banned [${input.replaceAll('\n', '\\n')}] seed=${seed}`).not.toMatch(
+            l1Banned
+          );
+        }
+        expect(line1, `parallel l1 [${input.replaceAll('\n', '\\n')}] seed=${seed}`).toMatch(
+          l1Expected
+        );
+      }
+    }
+  });
+
+  it('fixes all Astra 6.3 Round 1 findings across 101 seeds and 5 styles', () => {
+    const styles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'promo', 'hype', 'mild'];
+    const accidentBlockedR1 = [
+      '자동차 사고 싶다',
+      '장비 사고 싶다',
+      '커피를 사고 나왔다',
+      '책 사고 내일 읽자',
+      '커피 사고 친구를 만났다',
+      '사고싶다',
+      '사고하는 힘',
+      '사고의 자유',
+      '사고와 표현',
+    ];
+    const otherBlockedR1: readonly [string, RegExp][] = [
+      ['자료 공유 드림', /[✨🌟]/u],
+      ['큰 도움 드림', /[✨🌟]/u],
+      ['일정 알림 드림', /[✨🌟]/u],
+      ['폭력의 잔혹성', /[🪐🌍]/u],
+      ['가혹성', /[🪐🌍]/u],
+      ['앞다투어 신청했다', /(?:🗺️|🚌)/u],
+      ['운전이 서투어', /(?:🗺️|🚌)/u],
+      ['캡슐 커피', /[💊🧪]/u],
+      ['캡슐커피', /[💊🧪]/u],
+      ['커피 캡슐', /[💊🧪]/u],
+      ['학업에 매진했다', /[😱🚫]/u],
+      ['연구에 매진하는', /[😱🚫]/u],
+    ];
+    const kanjiButtonRe = /[🈹🈷🈺🈶🈚🈯🈸🈳🈵🈴🉐🉑🈲]/u;
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        assertIdempotentAndClean('사고 없었다', seed, style);
+        const multiOut = assertIdempotentAndClean('사고 없었다\n사고 싶다', seed, style);
+        expect(
+          multiOut.split('\n')[1],
+          `사고 없었다\\n사고 싶다 l1 style=${style} seed=${seed}`
+        ).not.toMatch(/(?:🚨|💥)/u);
+
+        for (const text of ['표의문자', '표의문자를']) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(out, `표의문자 [${text}] style=${style} seed=${seed}`).not.toMatch(kanjiButtonRe);
+          expect(out, `표의문자 q [${text}] style=${style} seed=${seed}`).not.toContain('❔');
+          expect(
+            removeEmojipasta(out, { language: 'ko' }).text,
+            `표의문자 exact clean [${text}] style=${style} seed=${seed}`
+          ).toBe(text);
+        }
+
+        const ideukOut = assertIdempotentAndClean('이득', seed, style);
+        expect(
+          removeEmojipasta(ideukOut, { language: 'ko' }).text,
+          `이득 exact clean style=${style} seed=${seed}`
+        ).toBe('이득');
+        if (style === 'auto') {
+          expect(ideukOut, `이득 auto pun seed=${seed}`).toBe('이2️⃣득');
+        }
+
+        const vsInput = '⏳\uFE0F 이미\n\n웨이팅\n\n종말';
+        const vsOnce = transformText(vsInput, { language: 'ko', style, seed });
+        const vsTwice = transformText(vsOnce.text, { language: 'ko', style, seed });
+        expect(vsTwice.text, `⏳\\uFE0F pass2 style=${style} seed=${seed}`).toBe(vsOnce.text);
+        const vsCount = splitGraphemes(vsOnce.text).filter(
+          (g) => g === '⏳' || g === '⏳\uFE0F'
+        ).length;
+        expect(vsCount, `⏳\\uFE0F count style=${style} seed=${seed} -> ${vsOnce.text}`).toBe(1);
+      }
+
+      for (const text of accidentBlockedR1) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `r1 accident blocked [${text}] seed=${seed} -> ${out}`).not.toMatch(
+          /(?:🚨|💥)/u
+        );
+      }
+      for (const [text, banned] of otherBlockedR1) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `r1 other blocked [${text}] seed=${seed} -> ${out}`).not.toMatch(banned);
+      }
+      expect(assertIdempotentAndClean('캡슐커피', seed), `캡슐커피 seed=${seed}`).toContain('☕');
+      expect(assertIdempotentAndClean('전석 매진', seed), `전석 매진 seed=${seed}`).toMatch(
+        /매진(?:😱|🚫)/u
+      );
+
+      const dwarfPlanet = assertIdempotentAndClean('왜소행성', seed);
+      expect(dwarfPlanet, `왜소행성 seed=${seed}`).toMatch(/왜소행성(?:🪐|🌍)/u);
+      expect(dwarfPlanet, `왜소행성 no q seed=${seed}`).not.toContain('❓');
+
+      const newAccident = assertIdempotentAndClean('새로운 사고가 발생했다', seed);
+      expect(newAccident, `새로운 사고가 발생했다 seed=${seed}`).toMatch(/사고(?:🚨|💥)가/u);
+
+      for (const text of ['차단', '금하다']) {
+        const out = assertIdempotentAndClean(text, seed);
+        expect(out, `forbidden kanji [${text}] seed=${seed}`).not.toContain('🈲');
+      }
     }
   });
 });

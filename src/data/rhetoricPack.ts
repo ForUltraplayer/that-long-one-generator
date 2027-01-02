@@ -188,6 +188,9 @@ export const UNRELATED_TAILS: Readonly<Record<string, RegExp>> = {
   단발: /^성/,
   염색: /^체/,
   머리: /^(?:말|맡|글)/,
+  사고: /^(?:력|방식|과정|전환|체계|구조|능력|실험|유형|틀|법|술|회로|작용|활동|팔|파|싶|서$|무친|하|해|했|할|한|함|합)/,
+  영구: /^(?:치|차)/,
+  드림: /^(?:으로써|니다)/,
 };
 
 export interface InterjectionRule {

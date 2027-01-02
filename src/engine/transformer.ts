@@ -105,6 +105,17 @@ import type {
 
 const KO_EMOJI_INDEX: Readonly<Record<string, readonly string[]>> = koEmojiIndexRaw;
 
+const KO_KANJI_BUTTON_EMOJIS: ReadonlySet<string> = new Set([
+  '🈹', '🈷️', '🈷', '🈺', '🈶', '🈚', '🈯', '🈸', '🈳', '🈵', '🈴', '🉐', '🉑', '🈲',
+]);
+
+function getKoIndexEmojis(key: string): readonly string[] {
+  if (!Object.hasOwn(KO_EMOJI_INDEX, key)) {
+    return [];
+  }
+  return KO_EMOJI_INDEX[key].filter((emoji) => !KO_KANJI_BUTTON_EMOJIS.has(emoji));
+}
+
 const SORTED_MULTI_PUN_KEYS: readonly string[] = Object.keys(MULTI_SYLLABLE_PUNS).sort(
   (a, b) => b.length - a.length
 );
@@ -244,6 +255,36 @@ const ANGI_VERB_TAIL_RE =
 const ANGI_KEYS: ReadonlySet<string> = new Set(['안기', '안겨', '안겼', '안긴', '안길']);
 const ANGI_ABSTRACT_PREV_RE =
   /(?:패배|충격|기쁨|승리|실망|고통|아픔|상처|선물|우승|감동|좌절|공포|불안|피해|손실|굴욕|역전|희망|절망|슬픔|분노|눈물|웃음|행복|기적|영광|수치|타격|고배|모욕)(?:을|를|만|도|까지|조차|마저|이나)?$/;
+const TUNNEL_COMPOUND_PREFIX_RE =
+  /(?:지하|해저|고속|철도|도로|산악|산|광산|수로|풍동|타임|비밀|지하철|기차|보행|차량|연결|비상|탈출|우회|암반|관통|단선|복선|쌍굴|장대)$/;
+const PLANET_COMPOUND_PREFIX_RE =
+  /(?:소|외|내|왜|준|원시|거대|가스|암석|외계|쌍|다중|적색|청색|미지|신|구|\d)$/;
+const ACCIDENT_COMPOUND_PREFIX_RE =
+  /(?:교통|안전|대형|인명|원전|항공|실험|사건|추락|폭발|화재|차량|자동차|열차|철도|선박|해상|우주|산업|산재|작업|공사|건설|추돌|접촉|충돌|전복|탈선|침몰|누출|유출|감전|붕괴|질식|익사|낙상|실족|조난|의료|방송|보안|해킹|전산|시스템|데이터|결제|배송|운송|배달|음주|뺑소니|단독|중대|치명|돌발|우발|참사|인재|재난|재해|오작동|연구|기계|장비|설비|시설|전기|가스|화학|방사능|핵|핵융합|도로|터널|교량|비행기|버스|택시|트럭|오토바이|자전거|킥보드|보행자|어린이|스쿨존|등산|물놀이|익수|화상|중독|식중독|낙하|협착|끼임|매몰|싱크홀|화물)$/;
+const SAGO_COGNITION_PREV_RE =
+  /(?:논리적|비판적|창의적|자유로운|긍정적|부정적|합리적|과학적|철학적|전략적|유연한|독립적|주체적|입체적|다각적|수평적|수직적|체계적|분석적|종합적|추상적|구체적|직관적|이성적|감성적|객관적|주관적|개방적|폐쇄적|고정적|전통적|현대적|미래적|인간적|기계적|심층적|깊은|넓은|새로운|열린|닫힌|올바른|건강한|성숙한|고차원적|고등|추상|창의|논리|비판|유연|긍정|부정|합리|이성|자유|철학|인간|심리|인지|판단|추론)(?:인|이고|이며|으로)?$/;
+const SAGO_COGNITION_NEXT_RE =
+  /^(?:전환|확장|정지|능력|방식|과정|체계|구조|틀|회로|실험|훈련|발달|성장|유연성|깊이|폭|흐름|작용|활동|력|깊|넓|유연|바꾸|바뀌|깨뜨|깨|열|닫|멈추|멈췄|마비|정체|고착|지배|형성|자극|촉진|향상|기르|키우)/;
+const SAGO_UI_COGNITION_NEXT_RE =
+  /^(?:자유|독립|영역|한계|차이|변화|지평|주체|중심|기반|출발|방향|수준|범위)/;
+const SAGO_WA_COGNITION_NEXT_RE =
+  /^(?:표현|언어|행동|판단|감정|인식|추론|철학|논리|창의|인지|개념|의식|이성|성찰|학습|탐구)/;
+const SAGO_ACCIDENT_NOUN_NEXT_RE =
+  /^(?:발생|현장|처리|예방|수습|조사|원인|피해|위험|다발|접수|경위|지점|대응|대책|보고|소식|영상|기록|방지|보험|보상)/;
+const SAGO_ACCIDENT_PREV_RE =
+  /(?:실험|교통|대형|안전|사건|인명|원전|항공|추락|폭발|화재|차량|자동차|열차|철도|선박|해상|우주|산업|산재|작업|공사|건설|추돌|접촉|충돌|전복|탈선|침몰|누출|유출|감전|붕괴|질식|익사|낙상|실족|조난|의료|방송|보안|해킹|전산|시스템|데이터|결제|배송|운송|배달|음주|뺑소니|단독|중대|치명|돌발|우발|참사|연구|기계|장비|설비|시설|전기|가스|화학|방사능|큰|작은|끔찍한|심각한|치명적인|예상치|불의의|갑작스러운|갑작스런|갑자기|또|연쇄|다중|집단|현장|최근|이번|지난|그|이런|저런|무슨|어떤)$/;
+const SAGO_ACCIDENT_NEXT_RE =
+  /^(?:발생|현장|처리|예방|수습|조사|원인|피해|위험|다발|접수|경위|지점|대응|대책|보고|소식|영상|기록|방지|보험|보상|사망|부상|중상|경상|유발|책임|과실|당사자|차량|열차|구역|지역|지대|시각|당시|직후|직전|이후|이전|관련|뉴스|기사|속보|건수|비율|률|율|치(?:다|고|며|면|는|네|니|지|자|기|게|던|더|려|겠|시|셔|셨|세|소|요|$)|쳤|칠(?![가-힣])|친(?:다|다고|데|지|게|거|걸|$)|쳐(?:요|서|도|야|라|버|$)|나(?:다|고|며|면|는|네|니|지|자|기|게|던|더|려|겠|시|셔|셨|세|소|요|버|$)|났|난(?:다|다고|데|지|게|거|걸|$)|날(?:까|래|게|지|듯|만|뻔|수|$)|내(?:다|고|며|면|는|네|니|지|자|기|게|던|더|려|겠|시|셔|셨|세|소|요|버|$)|냈|낸(?:다|다고|데|지|게|거|걸|$)|낼(?:까|래|게|지|듯|만|뻔|수|$)|당하|당해|당했|당할|당함|터지|터졌|터져|터질|일어나|일어났|일어날|생기|생겼|생겨|생길|겪|막(?:다|고|며|면|는|아|았|으|지|자|기|게|던|더|려|겠|$)|줄이|줄여|피하|피해|빚|빚었|있었|없었)/;
+const SAGO_BUY_PREV_RE =
+  /(?:커피|아메리카노|라떼|음료|물|우유|주스|술|맥주|소주|와인|밥|빵|케이크|과자|간식|디저트|음식|과일|사과|딸기|포도|바나나|고기|치킨|피자|라면|김밥|도시락|떡볶이|반찬|재료|식재료|쌀|야채|채소|물건|상품|제품|용품|생필품|선물|티켓|표|입장권|항공권|기차표|승차권|책|소설|만화|잡지|앨범|포카|굿즈|옷|신발|가방|모자|안경|시계|반지|목걸이|화장품|향수|향초|꽃|화분|인형|장난감|게임|폰|핸드폰|스마트폰|노트북|컴퓨터|태블릿|이어폰|카메라|가구|가전|부품|장비|도구|약|마스크|우산|휴지|세제|집|땅|건물|아파트|주식|코인|복권|로또|권|장|개|병|잔|캔|봉지|박스|상자|팩|통|송이|알|마리|벌|켤레|세트|그릇|접시|인분|하나|둘|셋|몇개|많이|조금|좀|잔뜩|미리|직접|새로|따로|싸게|비싸게|저렴하게|급하게|몰래|대신|같이|함께|다|전부|모두|그거|이거|저거|뭐|뭔가|아무거나)$/;
+const SAGO_BUY_NEXT_RE =
+  /^(?:싶|나서|왔|와|갔|가|팔|파|먹|마시|마셨|입|신|쓰|썼|읽|보|봤|주|줬|줘|드렸|드리|챙기|챙겨|챙겼|돌아|귀가|집에|집으로|저녁|점심|아침|배달|결제|계산|주문|포장|들고|챙겨서|넣고|담고|안고|가지고|갖고)/;
+const DRIM_HONORIFIC_PREV_RE =
+  /(?:말씀|감사|안내|전달|확인|부탁|연락|사과|공지|요청|문의|답변|양해|인사|보고|추천|지원|제공|공유|도움|알림|설명|소개|제안|회신|답장|발송|송부|첨부|배려|협조|이해|관심|응원|축복|기원|축하|위로|조의|애도|송구|죄송|선물|무료|나눔|을|를|께|에게|한테|배상|올림|올려|알려|보내|전해|해|드려|다)$/;
+const COFFEE_CAPSULE_CONTEXT_RE =
+  /(?:커피|에스프레소|아메리카노|라떼|카푸치노|원두|디카페인|네스프레소|돌체구스토|일리|스타벅스|머신|추출|로스팅|바리스타|카페인)/;
+const MAEJIN_STRIVE_PREV_RE =
+  /(?:학업|연구|훈련|연습|공부|업무|개발|제작|준비|창작|수련|집필|촬영|경기|시합|사업|경영|임무|일)에$/;
 
 const TWO_TOKEN_MOM_RE =
   /^몸(?:은|는|이|가|을|를|의|도|만|에게|한테|께|으로|로|까지|부터|조차|마저)?$/;
@@ -275,7 +316,8 @@ const SPATIAL_AN_OBJECT_NOUN_RE =
 const AN_PREDICATE_ENDING_RE =
   /(?:다|요|어|아|여|해|돼|워|러|지|고|면|네|냐|니|음|ㅁ|서|는데|지만|더라|겠|었|았|했|됐|됨|임|함)$/;
 const MOT_NEG_BLOCK_RE = /^못(?:난|지|을|이(?!기|겨|겼|긴|길|김)|은|에|으로|도|만|의|과|까지|질|박)/;
-const QUESTION_PREFIX_RE = /^(?:왜|뭘|뭐|무엇|누구|어디|어떻게|어째서|얼마나|무슨|어떤)/;
+const QUESTION_PREFIX_RE =
+  /^(?:왜(?!소|곡|성|가리|란|색|군|관|구|장|화|인)|뭘|뭐|무엇|누구|어디|어떻게|어째서|얼마나|무슨|어떤)/;
 const PROMO_PRICE_GLOBAL_RE = /(?:\d[\d,]*\s*(?:만|억)?(?:원|달러|엔)|\d+%)/g;
 const PURE_HANGUL_RE = /[가-힣]/;
 const DIGIT_RE = /[0-9]/;
@@ -528,6 +570,24 @@ function isBlockedInnerMatch(word: string, start: number, end: number): boolean 
     return true;
   }
   if (sub === '머리' && start > 0 && /(?:글|말|책|줄|표|들|날)$/.test(word.slice(0, start))) {
+    return true;
+  }
+  if (sub === '터널' && start > 0 && !TUNNEL_COMPOUND_PREFIX_RE.test(word.slice(0, start))) {
+    return true;
+  }
+  if (sub === '행성' && start > 0 && !PLANET_COMPOUND_PREFIX_RE.test(word.slice(0, start))) {
+    return true;
+  }
+  if (sub === '사고' && start > 0 && !ACCIDENT_COMPOUND_PREFIX_RE.test(word.slice(0, start))) {
+    return true;
+  }
+  if (sub === '워프' && start > 0 && word.slice(0, start).endsWith('파')) {
+    return true;
+  }
+  if (sub === '혹성' && start > 0 && /(?:잔|가|현|유|매|미|의|고)$/.test(word.slice(0, start))) {
+    return true;
+  }
+  if (sub === '투어' && start > 0 && /^(?:(?:앞|맞|입|말)?다|서)$/.test(word.slice(0, start))) {
     return true;
   }
   return hasUnrelatedTail(word, sub, end);
@@ -964,7 +1024,9 @@ function renderToken(
     }
     return rawList.map(([pos, em]) => [
       pos,
-      applyStacking(em, stackEmojis || style === 'hype', Boolean(c.stackable), rand),
+      em === '⏳' || em === '⏳\uFE0F'
+        ? em
+        : applyStacking(em, stackEmojis || style === 'hype', Boolean(c.stackable), rand),
     ] as const);
   });
 
@@ -1207,6 +1269,51 @@ function isKoHomographBlocked(key: string, word: string, prevWord: string, nextV
     return true;
   }
   if (key === '숨' && /^돌(?:리|려|렸|릴|린)/.test(nextValue)) {
+    return true;
+  }
+  if (key === '사고') {
+    if (
+      word === '사고서' ||
+      hasUnrelatedTail(word, '사고', 2) ||
+      SAGO_COGNITION_NEXT_RE.test(nextValue) ||
+      (word === '사고의' && SAGO_UI_COGNITION_NEXT_RE.test(nextValue)) ||
+      (word === '사고와' && SAGO_WA_COGNITION_NEXT_RE.test(nextValue)) ||
+      (SAGO_COGNITION_PREV_RE.test(prevWord) && !SAGO_ACCIDENT_NEXT_RE.test(nextValue))
+    ) {
+      return true;
+    }
+    if (/^사고(?:도|는|만|야)?$/.test(word)) {
+      if (/^(?:싶|나서|팔|파)/.test(nextValue)) {
+        return true;
+      }
+      if (/(?:을|를)$/.test(prevWord) && !SAGO_ACCIDENT_NOUN_NEXT_RE.test(nextValue)) {
+        return true;
+      }
+      if (
+        !SAGO_ACCIDENT_PREV_RE.test(prevWord) &&
+        !SAGO_ACCIDENT_NEXT_RE.test(nextValue) &&
+        (SAGO_BUY_NEXT_RE.test(nextValue) || SAGO_BUY_PREV_RE.test(prevWord))
+      ) {
+        return true;
+      }
+    }
+  }
+  if (key === '드림' && word === '드림' && DRIM_HONORIFIC_PREV_RE.test(prevWord)) {
+    return true;
+  }
+  if (
+    key === '캡슐' &&
+    (COFFEE_CAPSULE_CONTEXT_RE.test(word.slice(2)) ||
+      COFFEE_CAPSULE_CONTEXT_RE.test(prevWord) ||
+      COFFEE_CAPSULE_CONTEXT_RE.test(nextValue))
+  ) {
+    return true;
+  }
+  if (
+    key === '매진' &&
+    (/^매진(?:하|해|했|할|한|함|합)/.test(word) ||
+      (word === '매진' && MAEJIN_STRIVE_PREV_RE.test(prevWord)))
+  ) {
     return true;
   }
   return false;
@@ -1816,6 +1923,9 @@ function collectLineCandidates(
         if (key === '이유') {
           return idx === 0 && theme.id === 'detective';
         }
+        if (key === '이득' && (isPromo || isHype || !opts.splitWords)) {
+          return false;
+        }
         if (key === '종일' && w.startsWith('종일반')) {
           return false;
         }
@@ -2034,6 +2144,15 @@ function collectLineCandidates(
           pool = ['🎆'];
         }
       }
+      const hasImmediatePausePunct =
+        tokens[ti + 1]?.type === 'punct' &&
+        (/^[,…]/.test(tokens[ti + 1].value) || /^\.{2,}/.test(tokens[ti + 1].value));
+      if (hit.end === n && hasImmediatePausePunct) {
+        const nonStopPool = pool.filter((em) => !STOP_EMOJI_RE.test(em));
+        if (nonStopPool.length > 0) {
+          pool = nonStopPool;
+        }
+      }
       const picked = pickWeightedEmoji(pool, rand);
       const boost = isHype && HYPE_INTENSIFIERS.has(hit.key) ? 90 : hit.score;
       pushCandidate(hit.end, hit.start, hit.end, picked, boost, 'word', {
@@ -2137,7 +2256,9 @@ function collectLineCandidates(
         return true;
       });
       if (negKey) {
-        pushCandidate(negKey.length, 0, negKey.length, NEGATION_MARKERS[negKey], 82, 'grammar');
+        const negOffset =
+          negKey === '없' && prevWord === '사고' && (isHype || isPromo) ? n : negKey.length;
+        pushCandidate(negOffset, 0, negKey.length, NEGATION_MARKERS[negKey], 82, 'grammar');
       } else if (/^아니(?:다|야|라)?/.test(w)) {
         pushCandidate(2, 0, 2, '❌', 82, 'grammar');
       } else if (w.includes('않')) {
@@ -2150,14 +2271,17 @@ function collectLineCandidates(
         }
       }
 
-      if (!isMarkedByStop && (QUESTION_WORDS.has(w) || QUESTION_PREFIX_RE.test(w))) {
+      const hasImmediateComma =
+        tokens[ti + 1]?.type === 'punct' && tokens[ti + 1].value.startsWith(',');
+      if (!isMarkedByStop && !hasImmediateComma && (QUESTION_WORDS.has(w) || QUESTION_PREFIX_RE.test(w))) {
         pushCandidate(n, 0, n, '❓', 75, 'grammar', { repeatCheckEmojis: [] });
       }
 
       const nextNonSpace =
         tokens[ti + 1]?.type === 'space' ? tokens[ti + 2] : tokens[ti + 1];
       const hasFollowingStopPunct =
-        nextNonSpace?.type === 'punct' && /[!?]/.test(nextNonSpace.value);
+        nextNonSpace?.type === 'punct' &&
+        (/[!?…,]/.test(nextNonSpace.value) || /\.{2,}/.test(nextNonSpace.value));
       if (CONNECTOR_WORDS.has(w) && !hasFollowingStopPunct) {
         const connEmoji = isMad || isHype ? '‼️' : '✨';
         const connScore = isMad ? 71 : isHype ? 55 : 45;
@@ -2207,7 +2331,7 @@ function collectLineCandidates(
 
       const hasTrailingSentencePunct =
         tokens[ti + 1]?.type === 'punct' && /[.!?]/.test(tokens[ti + 1].value);
-      if (isMad && !hasTrailingSentencePunct) {
+      if (isMad && !hasTrailingSentencePunct && !(CONNECTOR_WORDS.has(w) && hasFollowingStopPunct)) {
         const endingRule = ENDING_REACTIONS.find((rule) =>
           rule.endings.some((ending) => w.length > ending.length && w.endsWith(ending))
         );
@@ -2232,35 +2356,39 @@ function collectLineCandidates(
 
     // 8. Rebuilt offline koEmojiIndex fallback (exact/stem incl. 1-syl; inner >= 2 only)
     if (!firstHit && !blockWordFallback) {
-      if (Object.hasOwn(KO_EMOJI_INDEX, w)) {
+      const hasExactIndexKey = Object.hasOwn(KO_EMOJI_INDEX, w);
+      const hasStemIndexKey = stem.length >= 1 && Object.hasOwn(KO_EMOJI_INDEX, stem);
+      const exactIndexEmojis = hasExactIndexKey ? getKoIndexEmojis(w) : [];
+      const stemIndexEmojis = hasStemIndexKey ? getKoIndexEmojis(stem) : [];
+      if (exactIndexEmojis.length > 0) {
         if (
           !isKoHomographBlocked(w, w, prevWord, nextValue, opts.rhetoric) &&
           !isNegatedPositive(w)
         ) {
-          const picked = pickOne(KO_EMOJI_INDEX[w].slice(0, 2), rand);
+          const picked = pickOne(exactIndexEmojis.slice(0, 2), rand);
           pushCandidate(n, 0, n, picked, 64, 'word', {
             coreKey: w,
-            emojiPool: KO_EMOJI_INDEX[w].slice(0, 2),
+            emojiPool: exactIndexEmojis.slice(0, 2),
             noClimaxStack: isNegatedPredicate,
           });
         }
-      } else if (stem.length >= 1 && Object.hasOwn(KO_EMOJI_INDEX, stem)) {
+      } else if (stemIndexEmojis.length > 0) {
         if (
           !isKoHomographBlocked(stem, w, prevWord, nextValue, opts.rhetoric) &&
           !isNegatedPositive(stem)
         ) {
-          const picked = pickOne(KO_EMOJI_INDEX[stem].slice(0, 2), rand);
+          const picked = pickOne(stemIndexEmojis.slice(0, 2), rand);
           pushCandidate(stem.length, 0, stem.length, picked, 64, 'word', {
             coreKey: stem,
-            emojiPool: KO_EMOJI_INDEX[stem].slice(0, 2),
+            emojiPool: stemIndexEmojis.slice(0, 2),
             noClimaxStack: isNegatedPredicate,
           });
         }
-      } else if (!isMild && !isHype && stem.length >= 2) {
+      } else if (!hasExactIndexKey && !hasStemIndexKey && !isMild && !isHype && stem.length >= 2) {
         const innerIdxMatches = findInnerMatches(
           stem,
           (sub, s, e) =>
-            Object.hasOwn(KO_EMOJI_INDEX, sub) &&
+            getKoIndexEmojis(sub).length > 0 &&
             !isBlockedInnerMatch(w, s, e) &&
             !isBlockedByKoreanNegation(negProtection, s, e, sub, EXPLICIT_NEGATIVE_COMPOUND_KEYS),
           0,
@@ -2268,9 +2396,17 @@ function collectLineCandidates(
         );
         if (innerIdxMatches.length > 0) {
           const match = innerIdxMatches[0];
-          pushCandidate(match.end, match.start, match.end, KO_EMOJI_INDEX[match.key][0], 48, 'word', {
-            noClimaxStack: match.start > 0 || match.end < stem.length || isNegatedPredicate,
-          });
+          pushCandidate(
+            match.end,
+            match.start,
+            match.end,
+            getKoIndexEmojis(match.key)[0],
+            48,
+            'word',
+            {
+              noClimaxStack: match.start > 0 || match.end < stem.length || isNegatedPredicate,
+            }
+          );
         }
       }
     }
@@ -2566,8 +2702,8 @@ function transformLine(
 
   const isHourglassCandidate = (c: SlotCandidate): boolean =>
     c.ornamentKey === 'past_hourglass' ||
-    c.repeatCheckEmojis.includes('⏳') ||
-    splitGraphemes(c.emoji).includes('⏳');
+    c.repeatCheckEmojis.some((e) => e === '⏳' || e === '⏳\uFE0F') ||
+    splitGraphemes(c.emoji).some((g) => g === '⏳' || g === '⏳\uFE0F');
 
   const canSelect = (
     chosenList: readonly SlotCandidate[],
@@ -2851,7 +2987,8 @@ function transformLine(
             !c.noClimaxStack &&
             inZone('climax')(c) &&
             isAtOrAfter({ line: opts.line, token: c.tokenIndex }, plan.finalStart) &&
-            splitGraphemes(c.emoji).length === 1
+            splitGraphemes(c.emoji).length === 1 &&
+            (insertOnly || !isHourglassCandidate(c))
         )
         .sort((a, b) => b.syllablePos - a.syllablePos)
         .slice(0, 2);
@@ -2997,7 +3134,7 @@ export function transformText(
     rand: createPrng((seed ^ RHYTHM_SEED_SALT) >>> 0),
     motifsUsed: 0,
     interjections: 0,
-    pastHourglassesUsed: splitGraphemes(input).filter((g) => g === '⏳').length,
+    pastHourglassesUsed: splitGraphemes(input).filter((g) => g === '⏳' || g === '⏳\uFE0F').length,
     carry: { opening: 0, middle: 0, climax: 0 },
   };
   rhythm.interjections = Math.floor(rhythm.rand() * 4);
