@@ -13,6 +13,7 @@ import { initLanguageToggle, loadLanguage, UI_COPY } from './ui/i18n';
 import {
   buildShareFilename,
   getShareMenuVisibility,
+  isMobileShareDevice,
   renderShareCardBlob,
 } from './ui/shareCard';
 import {
@@ -104,10 +105,14 @@ function safeCanShare(data: ShareData): boolean {
 }
 
 const hasShare = typeof navigator.share === 'function';
+const isMobileDevice = isMobileShareDevice();
 const canShareText =
-  hasShare && (typeof navigator.canShare !== 'function' || safeCanShare({ text: 'a' }));
+  hasShare &&
+  isMobileDevice &&
+  (typeof navigator.canShare !== 'function' || safeCanShare({ text: 'a' }));
 const canShareImageFile =
   hasShare &&
+  isMobileDevice &&
   typeof navigator.canShare === 'function' &&
   typeof File !== 'undefined' &&
   safeCanShare({
@@ -527,6 +532,7 @@ initThemeToggle(themeToggle, () => {
 
 const shareVisibility = getShareMenuVisibility({
   hasShare,
+  isMobileDevice,
   canShareText,
   canShareImageFile,
   canCopyImage,

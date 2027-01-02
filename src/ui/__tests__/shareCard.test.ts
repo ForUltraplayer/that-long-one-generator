@@ -7,6 +7,7 @@ import {
   buildShareFilename,
   computeShareCardLayout,
   getShareMenuVisibility,
+  isMobileShareDevice,
   renderShareCardBlob,
   SHARE_CARD_DEFAULTS,
   SHARE_CARD_PALETTES,
@@ -66,14 +67,118 @@ describe('wrapGraphemeLines', () => {
   });
 });
 
+describe('isMobileShareDevice', () => {
+  it('returns false on desktop PCs including touch laptops and true on mobile or coarse-only touch devices', () => {
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: false,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/140.0',
+        coarsePointer: false,
+        finePointer: true,
+      })
+    ).toBe(false);
+
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: false,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0',
+        coarsePointer: true,
+        finePointer: true,
+      })
+    ).toBe(false);
+
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: false,
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+        coarsePointer: false,
+        finePointer: true,
+      })
+    ).toBe(false);
+
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S938N)',
+        coarsePointer: true,
+        finePointer: false,
+      })
+    ).toBe(true);
+
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: false,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)',
+        coarsePointer: true,
+        finePointer: false,
+      })
+    ).toBe(true);
+
+    expect(
+      isMobileShareDevice({
+        userAgentDataMobile: false,
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+        coarsePointer: true,
+        finePointer: false,
+      })
+    ).toBe(true);
+  });
+});
+
 describe('getShareMenuVisibility', () => {
-  it('matches the approved 3-row mobile and 2-row desktop capability matrix', () => {
+  it('gates OS share items to mobile devices and always shows Copy Image when PNG clipboard write is supported', () => {
     expect(
       getShareMenuVisibility({
         hasShare: true,
+        isMobileDevice: false,
         canShareText: true,
         canShareImageFile: true,
         canCopyImage: true,
+      })
+    ).toEqual({
+      showTextShare: false,
+      showImageShare: false,
+      showCopyImage: true,
+      showSaveImage: true,
+    });
+
+    expect(
+      getShareMenuVisibility({
+        hasShare: true,
+        isMobileDevice: false,
+        canShareText: true,
+        canShareImageFile: true,
+        canCopyImage: false,
+      })
+    ).toEqual({
+      showTextShare: false,
+      showImageShare: false,
+      showCopyImage: false,
+      showSaveImage: true,
+    });
+
+    expect(
+      getShareMenuVisibility({
+        hasShare: true,
+        isMobileDevice: true,
+        canShareText: true,
+        canShareImageFile: true,
+        canCopyImage: true,
+      })
+    ).toEqual({
+      showTextShare: true,
+      showImageShare: true,
+      showCopyImage: true,
+      showSaveImage: true,
+    });
+
+    expect(
+      getShareMenuVisibility({
+        hasShare: true,
+        isMobileDevice: true,
+        canShareText: true,
+        canShareImageFile: true,
+        canCopyImage: false,
       })
     ).toEqual({
       showTextShare: true,
@@ -85,6 +190,7 @@ describe('getShareMenuVisibility', () => {
     expect(
       getShareMenuVisibility({
         hasShare: true,
+        isMobileDevice: true,
         canShareText: true,
         canShareImageFile: false,
         canCopyImage: true,
@@ -99,6 +205,7 @@ describe('getShareMenuVisibility', () => {
     expect(
       getShareMenuVisibility({
         hasShare: true,
+        isMobileDevice: true,
         canShareText: true,
         canShareImageFile: false,
         canCopyImage: false,
@@ -113,6 +220,7 @@ describe('getShareMenuVisibility', () => {
     expect(
       getShareMenuVisibility({
         hasShare: false,
+        isMobileDevice: false,
         canShareText: false,
         canShareImageFile: false,
         canCopyImage: true,
@@ -127,6 +235,7 @@ describe('getShareMenuVisibility', () => {
     expect(
       getShareMenuVisibility({
         hasShare: false,
+        isMobileDevice: true,
         canShareText: false,
         canShareImageFile: false,
         canCopyImage: false,
@@ -141,6 +250,7 @@ describe('getShareMenuVisibility', () => {
     expect(
       getShareMenuVisibility({
         hasShare: true,
+        isMobileDevice: true,
         canShareText: false,
         canShareImageFile: true,
         canCopyImage: true,
@@ -148,7 +258,7 @@ describe('getShareMenuVisibility', () => {
     ).toEqual({
       showTextShare: false,
       showImageShare: true,
-      showCopyImage: false,
+      showCopyImage: true,
       showSaveImage: true,
     });
   });

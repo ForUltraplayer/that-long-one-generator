@@ -85,9 +85,38 @@ const graphemeSegmenter =
 
 export interface ShareCapabilities {
   hasShare: boolean;
+  isMobileDevice: boolean;
   canShareText: boolean;
   canShareImageFile: boolean;
   canCopyImage: boolean;
+}
+
+export interface MobileShareDeviceEnv {
+  userAgentDataMobile?: boolean;
+  userAgent?: string;
+  coarsePointer?: boolean;
+  finePointer?: boolean;
+}
+
+/** Returns true only on mobile or coarse-only touch devices so desktop OS share sheets stay hidden. */
+export function isMobileShareDevice(env?: MobileShareDeviceEnv): boolean {
+  const nav =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { userAgentData?: { mobile?: boolean } })
+      : undefined;
+  if ((env?.userAgentDataMobile ?? nav?.userAgentData?.mobile) === true) {
+    return true;
+  }
+  const userAgent = env?.userAgent ?? nav?.userAgent ?? '';
+  if (/Android|iPhone|iPad|iPod/i.test(userAgent)) {
+    return true;
+  }
+  const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+  const coarse =
+    env?.coarsePointer ?? (hasMatchMedia ? window.matchMedia('(pointer: coarse)').matches : false);
+  const fine =
+    env?.finePointer ?? (hasMatchMedia ? window.matchMedia('(pointer: fine)').matches : false);
+  return coarse && !fine;
 }
 
 export interface ShareMenuVisibility {
@@ -99,9 +128,10 @@ export interface ShareMenuVisibility {
 
 /** Determines which share menu items are shown for the current browser capabilities. */
 export function getShareMenuVisibility(capabilities: ShareCapabilities): ShareMenuVisibility {
-  const showTextShare = capabilities.hasShare && capabilities.canShareText;
-  const showImageShare = capabilities.hasShare && capabilities.canShareImageFile;
-  const showCopyImage = !showImageShare && capabilities.canCopyImage;
+  const canUseOsShare = capabilities.hasShare && capabilities.isMobileDevice;
+  const showTextShare = canUseOsShare && capabilities.canShareText;
+  const showImageShare = canUseOsShare && capabilities.canShareImageFile;
+  const showCopyImage = capabilities.canCopyImage;
   return {
     showTextShare,
     showImageShare,
