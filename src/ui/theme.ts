@@ -22,6 +22,11 @@ function readStoredScheme(): 'light' | 'dark' | null {
   }
 }
 
+function readMetaScheme(): 'light' | 'dark' | null {
+  const content = getMetaTag()?.content.trim();
+  return content === 'light' || content === 'dark' ? content : null;
+}
+
 function applySchemeToMeta(scheme: 'light' | 'dark' | null): void {
   const meta = getMetaTag();
   if (!meta) {
@@ -33,13 +38,16 @@ function applySchemeToMeta(scheme: 'light' | 'dark' | null): void {
 /**
  * Initializes the header theme toggle button and cross-tab storage synchronization.
  */
-export function initThemeToggle(button: HTMLButtonElement): void {
+export function initThemeToggle(
+  button: HTMLButtonElement,
+  onChange?: (theme: 'light' | 'dark') => void
+): void {
   const initial = readStoredScheme();
   applySchemeToMeta(initial);
 
   button.addEventListener('click', () => {
     const system = getSystemScheme();
-    const currentRendered = readStoredScheme() ?? system;
+    const currentRendered = getResolvedTheme();
     const target: 'light' | 'dark' = currentRendered === 'dark' ? 'light' : 'dark';
     const nextStored = target === system ? null : target;
 
@@ -54,6 +62,7 @@ export function initThemeToggle(button: HTMLButtonElement): void {
     }
 
     applySchemeToMeta(nextStored);
+    onChange?.(getResolvedTheme());
   });
 
   window.addEventListener('storage', (event) => {
@@ -65,5 +74,11 @@ export function initThemeToggle(button: HTMLButtonElement): void {
         ? event.newValue
         : null;
     applySchemeToMeta(next);
+    onChange?.(getResolvedTheme());
   });
+}
+
+/** Returns the active light or dark theme from the document meta tag, falling back to system preference in auto mode. */
+export function getResolvedTheme(): 'light' | 'dark' {
+  return readMetaScheme() ?? getSystemScheme();
 }

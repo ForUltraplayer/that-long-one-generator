@@ -26,9 +26,68 @@ describe('UI copy', () => {
     }
   });
 
-  it('leaves no hardcoded Korean in the entry script or the styles', () => {
+  it('leaves no hardcoded Korean in the entry script, styles, theme, or share card module', () => {
     expect(source('main.ts')).not.toMatch(/[가-힣]/);
     expect(source('styles/main.css')).not.toMatch(/[가-힣]/);
+    expect(source('ui/theme.ts')).not.toMatch(/[가-힣]/);
+    expect(source('ui/shareCard.ts')).not.toMatch(/[가-힣]/);
+  });
+
+  it('defines KO/JA share UI copy and accessible share menu markup while keeping Copy intact', () => {
+    expect(UI_COPY.ko.share).toBe('공유');
+    expect(UI_COPY.ko.shareText).toBe('텍스트 공유');
+    expect(UI_COPY.ko.shareImage).toBe('이미지 공유');
+    expect(UI_COPY.ko.shareCopyImage).toBe('이미지 복사');
+    expect(UI_COPY.ko.shareSaveImage).toBe('이미지 저장');
+    expect(UI_COPY.ko.shareImageCopied).toBe('이미지 복사됨');
+    expect(UI_COPY.ko.shareFailed).toBe('공유 실패');
+    expect(UI_COPY.ko.shareTextFailed).toBe('공유 실패 · 복사를 이용하세요');
+    expect(UI_COPY.ko.shareImageFailed).toBe('이미지 공유 실패 · 이미지 저장을 이용하세요');
+    expect(UI_COPY.ko.shareImageRetry).toBe('이미지 준비됨 · 다시 누르세요');
+    expect(UI_COPY.ko.shareCopyFailed).toBe('이미지 복사 실패 · 이미지 저장을 이용하세요');
+    expect(UI_COPY.ko.shareCopyUnsupported).toBe('이미지 복사 미지원');
+
+    expect(UI_COPY.ja.share).toBe('共有');
+    expect(UI_COPY.ja.shareText).toBe('テキストを共有');
+    expect(UI_COPY.ja.shareImage).toBe('画像を共有');
+    expect(UI_COPY.ja.shareCopyImage).toBe('画像をコピー');
+    expect(UI_COPY.ja.shareSaveImage).toBe('画像を保存');
+    expect(UI_COPY.ja.shareImageCopied).toBe('画像をコピーしました');
+    expect(UI_COPY.ja.shareFailed).toBe('共有に失敗しました');
+    expect(UI_COPY.ja.shareTextFailed).toBe('共有に失敗しました · コピーをご利用ください');
+    expect(UI_COPY.ja.shareImageFailed).toBe('画像共有に失敗しました · 画像を保存をご利用ください');
+    expect(UI_COPY.ja.shareImageRetry).toBe('画像を準備しました · もう一度押してください');
+    expect(UI_COPY.ja.shareCopyFailed).toBe('画像コピーに失敗しました · 画像を保存をご利用ください');
+    expect(UI_COPY.ja.shareCopyUnsupported).toBe('画像コピー非対応');
+
+    expect(UI_COPY.ko).not.toHaveProperty('shareImageSaved');
+    expect(UI_COPY.ja).not.toHaveProperty('shareImageSaved');
+    expect(UI_COPY.ko).not.toHaveProperty('shareNative');
+    expect(UI_COPY.ja).not.toHaveProperty('shareNative');
+    expect(UI_COPY.ko).not.toHaveProperty('shareToX');
+    expect(UI_COPY.ja).not.toHaveProperty('shareToX');
+
+    expect(html).toContain('<button id="copy-btn" type="button" class="btn-primary" data-i18n="copy">복사</button>');
+    expect(html).toContain('id="share-btn"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="share-menu"');
+    expect(html).toContain('id="share-menu" class="share-menu" popover="auto" role="menu" aria-labelledby="share-btn"');
+    expect(html).toContain('<p id="share-status" class="share-status" hidden></p>');
+    expect(html).not.toContain('share-x-btn');
+
+    const itemPatterns = [
+      'id="share-text-btn" type="button" class="share-menu-item" role="menuitem" tabindex="-1" hidden',
+      'id="share-image-btn" type="button" class="share-menu-item" role="menuitem" tabindex="-1" hidden',
+      'id="share-copy-image-btn" type="button" class="share-menu-item" role="menuitem" tabindex="-1"',
+      'id="share-save-btn" type="button" class="share-menu-item" role="menuitem" tabindex="-1"',
+    ];
+    let prevIndex = -1;
+    itemPatterns.forEach((pattern) => {
+      const idx = html.indexOf(pattern);
+      expect(idx).toBeGreaterThan(prevIndex);
+      prevIndex = idx;
+    });
   });
 
   it('provides concise mode tab copy, localized remove stats, and accessible initial tab markup', () => {
