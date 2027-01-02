@@ -94,11 +94,11 @@ export interface ShareCapabilities {
 export interface MobileShareDeviceEnv {
   userAgentDataMobile?: boolean;
   userAgent?: string;
-  coarsePointer?: boolean;
-  finePointer?: boolean;
+  platform?: string;
+  maxTouchPoints?: number;
 }
 
-/** Returns true only on mobile or coarse-only touch devices so desktop OS share sheets stay hidden. */
+/** Returns true on mobile phones and iPads (including desktop-UA iPadOS) so desktop OS share sheets stay hidden. */
 export function isMobileShareDevice(env?: MobileShareDeviceEnv): boolean {
   const nav =
     typeof navigator !== 'undefined'
@@ -111,12 +111,9 @@ export function isMobileShareDevice(env?: MobileShareDeviceEnv): boolean {
   if (/Android|iPhone|iPad|iPod/i.test(userAgent)) {
     return true;
   }
-  const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
-  const coarse =
-    env?.coarsePointer ?? (hasMatchMedia ? window.matchMedia('(pointer: coarse)').matches : false);
-  const fine =
-    env?.finePointer ?? (hasMatchMedia ? window.matchMedia('(pointer: fine)').matches : false);
-  return coarse && !fine;
+  const platform = env?.platform ?? nav?.platform ?? '';
+  const maxTouchPoints = env?.maxTouchPoints ?? nav?.maxTouchPoints ?? 0;
+  return platform === 'MacIntel' && maxTouchPoints > 1;
 }
 
 export interface ShareMenuVisibility {
@@ -448,6 +445,7 @@ export async function renderShareCardBlob(
       ? (layout.height - Math.max(1, layout.lines.length) * layout.lineHeight) / 2
       : layout.outerPadding + layout.innerPaddingY;
   const textX = layout.outerPadding + layout.innerPaddingX;
+  const contentWidth = layout.width - layout.outerPadding * 2 - layout.innerPaddingX * 2;
 
   ctx.font = `${layout.fontSize}px ${fontFamily}`;
   ctx.fillStyle = palette.text;
@@ -456,7 +454,12 @@ export async function renderShareCardBlob(
 
   layout.lines.forEach((line, index) => {
     if (line.length > 0) {
-      ctx.fillText(line, textX, textStartY + index * layout.lineHeight + layout.lineHeight / 2);
+      const y = textStartY + index * layout.lineHeight + layout.lineHeight / 2;
+      if (ctx.measureText(line).width > contentWidth) {
+        ctx.fillText(line, textX, y, contentWidth);
+      } else {
+        ctx.fillText(line, textX, y);
+      }
     }
   });
 

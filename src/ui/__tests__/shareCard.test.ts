@@ -68,22 +68,44 @@ describe('wrapGraphemeLines', () => {
 });
 
 describe('isMobileShareDevice', () => {
-  it('returns false on desktop PCs including touch laptops and true on mobile or coarse-only touch devices', () => {
+  it('excludes Windows/Linux touch-primary PCs and detects Android, iPhone, and desktop-UA iPadOS', () => {
     expect(
       isMobileShareDevice({
         userAgentDataMobile: false,
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/140.0',
-        coarsePointer: false,
-        finePointer: true,
+        platform: 'Win32',
+        maxTouchPoints: 0,
       })
     ).toBe(false);
+
+    const windowsTouchPc = isMobileShareDevice({
+      userAgentDataMobile: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0',
+      platform: 'Win32',
+      maxTouchPoints: 10,
+    });
+    expect(windowsTouchPc).toBe(false);
+    expect(
+      getShareMenuVisibility({
+        hasShare: true,
+        isMobileDevice: windowsTouchPc,
+        canShareText: true,
+        canShareImageFile: true,
+        canCopyImage: true,
+      })
+    ).toEqual({
+      showTextShare: false,
+      showImageShare: false,
+      showCopyImage: true,
+      showSaveImage: true,
+    });
 
     expect(
       isMobileShareDevice({
         userAgentDataMobile: false,
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0',
-        coarsePointer: true,
-        finePointer: true,
+        userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0',
+        platform: 'Linux x86_64',
+        maxTouchPoints: 10,
       })
     ).toBe(false);
 
@@ -91,8 +113,8 @@ describe('isMobileShareDevice', () => {
       isMobileShareDevice({
         userAgentDataMobile: false,
         userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-        coarsePointer: false,
-        finePointer: true,
+        platform: 'MacIntel',
+        maxTouchPoints: 0,
       })
     ).toBe(false);
 
@@ -100,8 +122,8 @@ describe('isMobileShareDevice', () => {
       isMobileShareDevice({
         userAgentDataMobile: true,
         userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S938N)',
-        coarsePointer: true,
-        finePointer: false,
+        platform: 'Linux armv81',
+        maxTouchPoints: 5,
       })
     ).toBe(true);
 
@@ -109,19 +131,32 @@ describe('isMobileShareDevice', () => {
       isMobileShareDevice({
         userAgentDataMobile: false,
         userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)',
-        coarsePointer: true,
-        finePointer: false,
+        platform: 'iPhone',
+        maxTouchPoints: 5,
       })
     ).toBe(true);
 
+    const ipadDesktopUa = isMobileShareDevice({
+      userAgentDataMobile: false,
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+    });
+    expect(ipadDesktopUa).toBe(true);
     expect(
-      isMobileShareDevice({
-        userAgentDataMobile: false,
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-        coarsePointer: true,
-        finePointer: false,
+      getShareMenuVisibility({
+        hasShare: true,
+        isMobileDevice: ipadDesktopUa,
+        canShareText: true,
+        canShareImageFile: true,
+        canCopyImage: true,
       })
-    ).toBe(true);
+    ).toEqual({
+      showTextShare: true,
+      showImageShare: true,
+      showCopyImage: true,
+      showSaveImage: true,
+    });
   });
 });
 
@@ -488,5 +523,58 @@ describe('renderShareCardBlob', () => {
     expect(drawnTexts).toEqual(['첫 줄 😀', '둘째 줄 🇰🇷']);
     expect(filledColors).toContain(SHARE_CARD_PALETTES.dark.canvasBg);
     expect(filledColors).toContain(SHARE_CARD_PALETTES.dark.cardBg);
+  });
+
+  it('passes contentWidth as maxWidth to fillText only when a single grapheme exceeds contentWidth', async () => {
+    const megaGrapheme = '👨‍👩‍👧‍👦' + '\u200D👩'.repeat(90);
+    const normalLine = 'normal line';
+    const fillText = vi.fn();
+    const mockCtx = {
+      font: '',
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      shadowColor: '',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      measureText: (s: string) => ({ width: s === megaGrapheme ? 1383 : 80 }),
+      scale: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      roundRect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillText,
+    };
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => mockCtx),
+      toBlob: vi.fn((cb: (blob: Blob | null) => void, type?: string) => {
+        cb(new Blob(['png-bytes'], { type: type ?? 'image/png' }));
+      }),
+    };
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => mockCanvas),
+    });
+
+    await renderShareCardBlob(`${megaGrapheme}\n${normalLine}`, { theme: 'light' });
+
+    const expectedContentWidth =
+      SHARE_CARD_DEFAULTS.logicalWidth -
+      SHARE_CARD_DEFAULTS.outerPadding * 2 -
+      SHARE_CARD_DEFAULTS.innerPaddingX * 2;
+    expect(expectedContentWidth).toBe(608);
+    expect(fillText).toHaveBeenCalledTimes(2);
+    expect(fillText.mock.calls[0]).toHaveLength(4);
+    expect(fillText.mock.calls[0][0]).toBe(megaGrapheme);
+    expect(fillText.mock.calls[0][3]).toBe(expectedContentWidth);
+    expect(fillText.mock.calls[1]).toHaveLength(3);
+    expect(fillText.mock.calls[1][0]).toBe(normalLine);
   });
 });
