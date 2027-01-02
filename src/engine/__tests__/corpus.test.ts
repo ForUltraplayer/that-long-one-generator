@@ -2528,3 +2528,448 @@ describe('Item 217: KO loanword/kanji-button/comma fixes, multi-paragraph hourgl
     }
   });
 });
+
+describe('Item 218: KO 높이 context and guarded lyrical/action vocabulary (5 styles × 101 seeds)', () => {
+  const seeds = Array.from({ length: 101 }, (_, i) => i);
+  const styles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'hype', 'promo', 'mild'];
+  const nonMildStyles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'hype', 'promo'];
+
+  const assertIdempotentAndClean = (
+    source: string,
+    seed: number,
+    style: StyleId | 'auto'
+  ): string => {
+    const once = transformText(source, { language: 'ko', style, seed });
+    const twice = transformText(once.text, { language: 'ko', style, seed });
+    expect(twice.text, `pass2 idempotency [${source}] style=${style} seed=${seed}`).toBe(once.text);
+    const cleaned = removeEmojipasta(once.text, { language: 'ko' });
+    expect(
+      splitGraphemes(cleaned.text).filter(isEmojiGrapheme),
+      `leftover emoji [${source}] style=${style} seed=${seed}: ${cleaned.text}`
+    ).toEqual([]);
+    expect(
+      cleaned.text.replace(/[^가-힣0-9]/g, ''),
+      `text loss [${source}] style=${style} seed=${seed}`
+    ).toBe(source.replace(/[^가-힣0-9]/g, ''));
+    const remPass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(remPass2.text, `remover pass2 [${source}] style=${style} seed=${seed}`).toBe(
+      cleaned.text
+    );
+    expect(remPass2.removedCount, `remover pass2 count [${source}] style=${style} seed=${seed}`).toBe(
+      0
+    );
+    return once.text;
+  };
+
+  const stripPromoOpener = (text: string, style: StyleId | 'auto'): string =>
+    style === 'promo' ? text.replace(/^✨ /, '') : text;
+
+  it('routes 높이 to sky/cloud in flight/elevation contexts and preserves 📈 in metrics/evaluation contexts', () => {
+    const skyCases = [
+      '높이 날아',
+      '높이 날다',
+      '높이 날개를 펴다',
+      '높이 뛰어오르다',
+      '높이 올라가자',
+      '높이 솟아올랐다',
+      '하늘 높이',
+      '구름 높이',
+      '별이 높이 떴다',
+      '새가 높이 난다',
+      '탑의 높이',
+      '산의 높이',
+      '높이 점프했다',
+      '높이 날아오르다',
+      '높이 치솟았다',
+      '높이 뛰누나',
+    ];
+    const metricsCases = [
+      '높이 평가했다',
+      '매출이 높이 올랐다',
+      '점수가 높이 나왔다',
+      '특별히 높이 평가했다',
+      '새롭게 높이 평가받았다',
+      '원탑으로 높이 평가했다',
+      '예산이 높이 책정됐다',
+      '높이 산다',
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const text of skyCases) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(out, `sky 높이 no 📈 [${text}] style=${style} seed=${seed} -> ${out}`).not.toMatch(
+            /높이\s?📈/u
+          );
+          if (style !== 'mild') {
+            expect(out, `sky 높이 ⬆️/☁️ [${text}] style=${style} seed=${seed} -> ${out}`).toMatch(
+              /높이\s?(?:⬆️|☁️)/u
+            );
+          }
+        }
+        for (const text of metricsCases) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            out,
+            `metrics 높이 no ⬆️/☁️ [${text}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(/높이\s?(?:⬆️|☁️)/u);
+          if (style !== 'mild') {
+            expect(
+              out,
+              `metrics 높이 📈 [${text}] style=${style} seed=${seed} -> ${out}`
+            ).toMatch(/높이\s?📈/u);
+          }
+        }
+      }
+    }
+  });
+
+  it('matches guarded Korean lyrical and action vocabulary across all 5 styles and 101 seeds', () => {
+    const singleWordPositives: readonly [string, RegExp][] = [
+      ['새장', /(?:🐦|🔒)/u],
+      ['갇혀버린', /(?:🔒|⛓️)/u],
+      ['갇혔다', /(?:🔒|⛓️)/u],
+      ['갇히다', /(?:🔒|⛓️)/u],
+      ['갇힐', /(?:🔒|⛓️)/u],
+      ['그을려', /(?:🔥|💨)/u],
+      ['그을렸다', /(?:🔥|💨)/u],
+      ['그을리다', /(?:🔥|💨)/u],
+      ['그을릴', /(?:🔥|💨)/u],
+      ['조각보다', /(?:🧩|✨)/u],
+      ['가자고', /(?:🏃|🚀|👉)/u],
+      ['가자요', /(?:🏃|🚀|👉)/u],
+    ];
+    const multiWordPositives: readonly [string, RegExp][] = [
+      ['갇혀 있다', /갇혀\s?(?:🔒|⛓️)/u],
+      ['갇힌 공간', /갇힌\s?(?:🔒|⛓️)/u],
+      ['갇힌 새', /(?:갇힌\s?(?:🔒|⛓️)|새\s?🐦)/u],
+      ['새장 속에 갇힌 새', /(?:새장\s?(?:🐦|🔒)|갇힌\s?(?:🔒|⛓️))/u],
+      ['새장문', /새장[가-힣]*\s?(?:🐦|🔒)/u],
+      ['새가 날다', /새[가-힣]*\s?🐦/u],
+      ['그을린 날개', /그을린\s?(?:🔥|💨)/u],
+      ['운명의 조각', /조각\s?(?:🧩|✨)/u],
+      ['기억의 조각', /조각\s?(?:🧩|✨)/u],
+      ['별 조각', /조각\s?(?:🧩|✨)/u],
+      ['유리 조각', /조각\s?(?:🧩|✨)/u],
+      ['빛의 조각', /조각\s?(?:🧩|✨)/u],
+      ['마음의 조각', /조각\s?(?:🧩|✨)/u],
+      ['운명의 조각도', /조각[가-힣]*\s?(?:🧩|✨)/u],
+      ['빛의 조각과 어둠', /조각[가-힣]*\s?(?:🧩|✨)/u],
+      ['밝게 비춘 태양', /밝게\s?(?:✨|🌟).*비춘\s?(?:✨|🌟)/u],
+      ['세상을 비추는', /비추는\s?(?:✨|🌟)/u],
+      ['어둠을 비춰', /비춰\s?(?:✨|🌟)/u],
+      ['달빛이 비췄다', /비췄[가-힣]*\s?(?:✨|🌟)/u],
+      ['빛을 비추어', /비추어\s?(?:✨|🌟)/u],
+      ['하늘을 비추고', /비추고\s?(?:✨|🌟)/u],
+      ['햇살이 비추면', /비추면\s?(?:✨|🌟)/u],
+      ['따뜻하게 비추며', /비추며\s?(?:✨|🌟)/u],
+      ['내일을 비출', /비출\s?(?:✨|🌟)/u],
+      ['밝게 웃다', /밝게\s?(?:✨|🌟)/u],
+      ['밝게 빛나다', /밝게\s?(?:✨|🌟)/u],
+      ['피할 수는 없을 거야', /피할\s?(?:🏃|💨)/u],
+      ['피할 수 없다', /피할\s?(?:🏃|💨)/u],
+      ['피하고 싶다', /피하고\s?(?:🏃|💨)/u],
+      ['위험을 피하자', /피하자\s?(?:🏃|💨)/u],
+      ['피하면 된다', /피하면\s?(?:🏃|💨)/u],
+      ['위기를 피했다', /피했[가-힣]*\s?(?:🏃|💨)/u],
+      ['피하려고', /피하려[가-힣]*\s?(?:🏃|💨)/u],
+      ['피하지 마', /피하지\s?(?:🏃|💨)/u],
+      ['함정을 피해가다', /피해가[가-힣]*\s?(?:🏃|💨)/u],
+      ['위험을 피해가고', /피해가[가-힣]*\s?(?:🏃|💨)/u],
+      ['위기를 피해갔다', /피해갔[가-힣]*\s?(?:🏃|💨)/u],
+      ['피해다니다', /피해다니[가-힣]*\s?(?:🏃|💨)/u],
+      ['피해다녀', /피해다녀\s?(?:🏃|💨)/u],
+      ['피해다녔다', /피해다녔[가-힣]*\s?(?:🏃|💨)/u],
+      ['함께 가자', /함께\s?(?:🤝|🫂).*가자\s?(?:🏃|🚀|👉)/u],
+      ['함께 걸어가자', /함께\s?(?:🤝|🫂)/u],
+      ['함께하는 시간', /함께[가-힣]*\s?(?:🤝|🫂)/u],
+      ['이제 가자', /가자\s?(?:🏃|🚀|👉)/u],
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [text, expected] of singleWordPositives) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(out, `single [${text}] style=${style} seed=${seed} -> ${out}`).toMatch(expected);
+        }
+        for (const [text, expected] of multiWordPositives) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          if (nonMildStyles.includes(style)) {
+            expect(out, `multi [${text}] style=${style} seed=${seed} -> ${out}`).toMatch(expected);
+          }
+        }
+      }
+    }
+  }, 60000);
+
+  it('blocks homonym counterexamples and leaves English untouched across all 5 styles and 101 seeds', () => {
+    const blocked: readonly [string, RegExp][] = [
+      // 새장
+      ['새장가', /[🐦🔒]/u],
+      ['새장비', /[🐦🔒]/u],
+      ['새장소', /[🐦🔒]/u],
+      ['새장면', /[🐦🔒]/u],
+      ['새장르', /[🐦🔒]/u],
+      ['새장갑', /[🐦🔒]/u],
+      ['냄새장인', /[🐦🔒]/u],
+      // 조각 sculpture
+      ['조각상', /[🧩✨]/u],
+      ['조각상을 보았다', /[🧩✨]/u],
+      ['조각가', /[🧩✨]/u],
+      ['조각품', /[🧩✨]/u],
+      ['조각보', /[🧩✨]/u],
+      ['조각칼', /[🧩✨]/u],
+      ['조각공원', /[🧩✨]/u],
+      ['나무를 조각하다', /[🧩✨]/u],
+      ['대리석 조각', /[🧩✨]/u],
+      ['청동 조각', /[🧩✨]/u],
+      // 조각 food slice
+      ['피자 한 조각', /[🧩✨]/u],
+      ['케이크 두 조각', /[🧩✨]/u],
+      ['빵 조각', /[🧩✨]/u],
+      ['수박 한 조각', /[🧩✨]/u],
+      ['치즈 한 조각', /[🧩✨]/u],
+      ['과일 조각', /[🧩✨]/u],
+      ['두부 한 조각', /[🧩✨]/u],
+      ['고기 한 조각', /[🧩✨]/u],
+      ['초콜릿 한 조각', /[🧩✨]/u],
+      ['초코 한 조각', /[🧩✨]/u],
+      ['파이 한 조각', /[🧩✨]/u],
+      ['타르트 한 조각', /[🧩✨]/u],
+      ['스콘 한 조각', /[🧩✨]/u],
+      ['쿠키 한 조각', /[🧩✨]/u],
+      ['사과 한 조각', /[🧩✨]/u],
+      ['배 한 조각', /[🧩✨]/u],
+      ['감자 한 조각', /[🧩✨]/u],
+      ['무 한 조각', /[🧩✨]/u],
+      ['당근 한 조각', /[🧩✨]/u],
+      ['조각케이크', /[🧩✨]/u],
+      ['조각피자', /[🧩✨]/u],
+      ['피자조각', /[🧩✨]/u],
+      ['피자 2조각', /[🧩✨🤯💥]/u],
+      ['한 조각 먹었다', /[🧩✨]/u],
+      // 비추다 slang / homonym
+      ['비추', /[✨🌟👍]/u],
+      ['강력비추', /[✨🌟👍]/u],
+      ['비추요', /[✨🌟👍]/u],
+      ['비추함', /[✨🌟👍]/u],
+      ['비추합니다', /[✨🌟👍]/u],
+      ['비추다', /[✨🌟👍]/u],
+      ['비추천', /[✨🌟👍]/u],
+      ['강력비추천', /[✨🌟👍]/u],
+      ['비추는 누르지 마', /[✨🌟👍]/u],
+      ['이건 비추고 저건 추천', /(?:[✨🌟]|비추고\s?👍)/u],
+      ['비출석', /[✨🌟👍]/u],
+      ['비출산', /[✨🌟👍]/u],
+      ['비출시', /[✨🌟👍]/u],
+      // 밝게 news-statement
+      ['입장을 밝혔다', /[✨🌟]/u],
+      ['사실을 밝혔다', /[✨🌟]/u],
+      ['원인이 밝혀졌다', /[✨🌟]/u],
+      ['진실을 밝혀냈다', /[✨🌟]/u],
+      // 피하다 damage / blood / medical
+      ['피가 흐른다', /[🏃💨]/u],
+      ['인명 피해', /[🏃💨]/u],
+      ['피해자', /[🏃💨]/u],
+      ['피해 규모', /[🏃💨]/u],
+      ['피해가 없다', /[🏃💨]/u],
+      ['피해를 입다', /[🏃💨]/u],
+      ['피해 보상', /[🏃💨]/u],
+      ['피해 복구', /[🏃💨]/u],
+      ['피해액', /[🏃💨]/u],
+      ['2차 피해', /[🏃💨]/u],
+      ['재산 피해', /[🏃💨]/u],
+      ['큰 피해다', /[🏃💨]/u],
+      ['피해가능성', /[🏃💨]/u],
+      ['피해가족', /[🏃💨]/u],
+      ['피하지방', /[🏃💨]/u],
+      // 가자 homonym / boundary
+      ['가자미', /[🏃🚀👉]/u],
+      ['가자미 구이', /[🏃🚀👉]/u],
+      ['가자지구', /[🏃🚀👉🌍🌏🌎🌐]/u],
+      ['가자 지구', /[🏃🚀👉🌍🌏🌎🌐]/u],
+      ['가자 시티', /[🏃🚀👉]/u],
+      ['가자 휴전', /[🏃🚀👉]/u],
+      ['가자니아', /[🏃🚀👉]/u],
+      ['나가자', /[🏃🚀👉]/u],
+      ['돌아가자', /[🏃🚀👉]/u],
+      ['들어가자', /[🏃🚀👉]/u],
+      ['참가자', /[🏃🚀👉]/u],
+      ['평가자', /[🏃🚀👉]/u],
+    ];
+    const englishSamples = ['Dear my memory', "I'm on my way"];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [text, banned] of blocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            stripPromoOpener(out, style),
+            `blocked [${text}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(banned);
+          if (text === '조각케이크') {
+            expect(out, `조각케이크 🍰 style=${style} seed=${seed} -> ${out}`).toContain('🍰');
+          }
+          if (text === '피가 흐른다' && style !== 'mild') {
+            expect(out, `피가 흐른다 🩸 style=${style} seed=${seed} -> ${out}`).toContain('🩸');
+          }
+        }
+        for (const text of englishSamples) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          if (style !== 'promo') {
+            expect(
+              splitGraphemes(out).filter(isEmojiGrapheme),
+              `english untouched [${text}] style=${style} seed=${seed} -> ${out}`
+            ).toEqual([]);
+          }
+        }
+      }
+    }
+  }, 60000);
+
+  it('isolates parallel mixed-sense two-line pairs across all 5 styles and 101 seeds', () => {
+    const pairs: readonly [string, RegExp | null, RegExp | null, RegExp | null, RegExp | null][] = [
+      ['높이 평가했다\n높이 날아올랐다', /높이\s?📈/u, /(?:⬆️|☁️)/u, /(?:⬆️|☁️)/u, /📈/u],
+      ['높이 날아\n높이 평가했다', /(?:⬆️|☁️)/u, /📈/u, /높이\s?📈/u, /(?:⬆️|☁️)/u],
+      ['운명의 조각\n피자 한 조각', /조각\s?(?:🧩|✨)/u, null, /🍕/u, /[🧩✨]/u],
+      ['조각상을 보았다\n기억의 조각', null, /[🧩✨]/u, /조각\s?(?:🧩|✨)/u, null],
+      ['밝게 비춘 태양\n강력비추', /밝게\s?(?:✨|🌟).*비춘\s?(?:✨|🌟)/u, null, null, /[✨🌟]/u],
+      ['피할 수는 없을 거야\n인명 피해가 없다', /피할\s?(?:🏃|💨)/u, null, null, /[🏃💨]/u],
+      ['가자미 구이\n함께 가자', null, /[🏃🚀👉]/u, /함께\s?(?:🤝|🫂).*가자\s?(?:🏃|🚀|👉)/u, null],
+      ['가자 지구 휴전\n함께 가자', null, /[🏃🚀👉🌍🌏🌎🌐]/u, /함께\s?(?:🤝|🫂).*가자\s?(?:🏃|🚀|👉)/u, null],
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [input, l0Req, l0Ban, l1Req, l1Ban] of pairs) {
+          const out = assertIdempotentAndClean(input, seed, style);
+          const [rawL0, l1] = out.split('\n');
+          const l0 = stripPromoOpener(rawL0, style);
+          const tag = `parallel [${input.replaceAll('\n', '\\n')}] style=${style} seed=${seed}`;
+          if (l0Req && style !== 'mild') {
+            expect(l0, `${tag} l0 req -> ${rawL0}`).toMatch(l0Req);
+          }
+          if (l0Ban) {
+            expect(l0, `${tag} l0 ban -> ${rawL0}`).not.toMatch(l0Ban);
+          }
+          if (l1Req && style !== 'mild') {
+            expect(l1, `${tag} l1 req -> ${l1}`).toMatch(l1Req);
+          }
+          if (l1Ban) {
+            expect(l1, `${tag} l1 ban -> ${l1}`).not.toMatch(l1Ban);
+          }
+        }
+      }
+    }
+  });
+
+  it('fixes all Astra 6.3 Round 1 findings across all 5 styles and 101 seeds', () => {
+    const bichuBlocked = [
+      '비추는 왜 누르냐',
+      '비추는 왜 눌러',
+      '비추는 왜 눌렀어',
+      '비추는 왜 누르냐\n강력비추',
+      '비추는 왜 눌러\n강력비추',
+      '비추는 10개',
+      '비추는 3개',
+      '비추는 좀 그만 눌러',
+    ];
+    const gazaBlocked = [
+      '가자 사망자',
+      '가자 지구 사망자',
+      '가자지구 사망자',
+      '가자 전역에 공습',
+      '가자 병원 공습',
+      '가자 민간인 피해',
+    ];
+    const heightMetrics = [
+      '부동산 가치를 높이 평가했다',
+      '새 기술을 높이 평가했다',
+      '새장비 성능을 높이 평가했다',
+      '주가가 고공행진하며 높이 올랐다',
+      '집값이 높이 올랐다',
+    ];
+    const miscBlocked: readonly [string, RegExp][] = [
+      ['나무를 조각하는 중', /[🧩✨]/u],
+      ['조각된 석상', /[🧩✨]/u],
+      ['피자한조각', /[🧩✨]/u],
+      ['케이크두조각', /[🧩✨]/u],
+      ['홍수 피해가게 지원', /[🏃💨]/u],
+      ['피해가게 지원금', /[🏃💨]/u],
+      ['새장문구점', /[🐦🔒]/u],
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const text of bichuBlocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            stripPromoOpener(out, style),
+            `bichu R1 [${text.replaceAll('\n', '\\n')}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(/[✨🌟]/u);
+        }
+
+        for (const text of gazaBlocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            stripPromoOpener(out, style),
+            `gaza R1 [${text}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(/[🏃🚀👉🌍🌏🌎🌐]/u);
+          expect(
+            removeEmojipasta(out, { language: 'ko' }).text,
+            `gaza exact clean [${text}] style=${style} seed=${seed} -> ${out}`
+          ).toBe(text);
+        }
+
+        for (const text of heightMetrics) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            out,
+            `height metrics R1 no sky [${text}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(/높이\s?(?:⬆️|☁️)/u);
+          if (style !== 'mild') {
+            expect(
+              out,
+              `height metrics R1 📈 [${text}] style=${style} seed=${seed} -> ${out}`
+            ).toMatch(/높이\s?📈/u);
+          }
+        }
+
+        const mixedSameLine = '높이 날아올랐다. 매출이 높이 올랐다';
+        const mixedOut = assertIdempotentAndClean(mixedSameLine, seed, style);
+        const splitIdx = mixedOut.indexOf('매출이');
+        expect(splitIdx, `mixed same-line split style=${style} seed=${seed} -> ${mixedOut}`).toBeGreaterThan(0);
+        const firstSent = mixedOut.slice(0, splitIdx);
+        const secondSent = mixedOut.slice(splitIdx);
+        expect(firstSent, `same-line s1 no 📈 style=${style} seed=${seed} -> ${mixedOut}`).not.toMatch(/높이\s?📈/u);
+        expect(secondSent, `same-line s2 no sky style=${style} seed=${seed} -> ${mixedOut}`).not.toMatch(/높이\s?(?:⬆️|☁️)/u);
+        if (style !== 'mild') {
+          expect(firstSent, `same-line s1 sky style=${style} seed=${seed} -> ${mixedOut}`).toMatch(/높이\s?(?:⬆️|☁️)/u);
+          expect(secondSent, `same-line s2 📈 style=${style} seed=${seed} -> ${mixedOut}`).toMatch(/높이\s?📈/u);
+        }
+
+        for (const [text, banned] of miscBlocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          expect(
+            stripPromoOpener(out, style),
+            `misc R1 [${text}] style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(banned);
+          if (text === '피자한조각') {
+            expect(out, `피자한조각 🍕 style=${style} seed=${seed} -> ${out}`).toContain('🍕');
+          }
+        }
+
+        const moonText = '달빛이 비추는 밤';
+        const moonOut = assertIdempotentAndClean(moonText, seed, style);
+        expect(
+          moonOut,
+          `moonlight 비추는 ✨/🌟 style=${style} seed=${seed} -> ${moonOut}`
+        ).toMatch(/비추는\s?(?:✨|🌟)/u);
+        expect(
+          removeEmojipasta(moonOut, { language: 'ko' }).text,
+          `moonlight exact clean style=${style} seed=${seed} -> ${moonOut}`
+        ).toBe(moonText);
+      }
+    }
+  }, 60000);
+});

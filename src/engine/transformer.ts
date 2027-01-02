@@ -286,6 +286,72 @@ const COFFEE_CAPSULE_CONTEXT_RE =
 const MAEJIN_STRIVE_PREV_RE =
   /(?:학업|연구|훈련|연습|공부|업무|개발|제작|준비|창작|수련|집필|촬영|경기|시합|사업|경영|임무|일)에$/;
 
+const HEIGHT_EXPLICIT_SKY_RE =
+  /하늘|구름|날아|날개|(?<![가-힣])날(?:다|고|며|면|자|리|려|렸|린|릴)|높이\s*난(?:다|다고|데)|점프|(?<![가-힣])(?:창공|상공|고공(?!행진)|공중|허공|비행|새떼|철새)|(?<![가-힣])새장(?=$|[^가-힣]|(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|까지|부터|처럼|보다|속|안|밖|문|들)(?:$|[^가-힣]))|(?<![가-힣])새(?:(?:가|는|를|와|도|만|처럼|보다|의|들)(?=$|[^가-힣])|\s+(?:높이|날))|(?<![가-힣])별(?:빛|똥별|자리|하늘)|(?<![가-힣])별(?=$|[^가-힣]|(?:이|은|을|에|에서|까지|처럼|보다|도|만|과|의|들)(?:$|[^가-힣]))|(?:(?:시계|석|전망|에펠|바벨|상아|첨|등대)탑|(?<![가-힣])탑)(?=$|[^가-힣]|(?:이|은|을|의|에|에서|까지|으로|로|보다|처럼|도|만|들)(?:$|[^가-힣]))|(?:(?<![가-힣])(?:등산|산악|산맥|산봉우리|산꼭대기|산정상|산등성이|산기슭|산자락|화산|설산|태산|명산|고산|뒷산|앞산|동산)|(?<![가-힣])산(?=$|[^가-힣]|(?:이|은|을|의|에|에서|까지|으로|로|보다|처럼|도|만|위|아래|정상|길|꼭대기|봉우리|들)(?:$|[^가-힣])))|(?<![가-힣])띄(?:우|워|웠|운|울)/;
+const HEIGHT_MOTION_UP_RE =
+  /(?<![가-힣])뛰(?:어|었|다|고|며|면|는|자|지|니|네|누나|던|려|리|기|게|놀)|올라|올랐|오르(?:다|고|며|면|는|자|지|네|던|려|내리)|솟(?:아|았|으|고|는|구치|구쳐|구쳤)|치솟/;
+const HEIGHT_METRICS_RE =
+  /평가|매출|점수|주가|수익|수치|비율|성적|평점|실적|이익|물가|금리|환율|인기|지지도|순위|등급|효율|품질|수준|가치|위상|신뢰|인지도|경쟁력|생산성|예산|성과|기여|공로|인정|가격|집값|땅값|시세|연봉|임금|급여|월급|지수|지표|수요|공급|판매량|거래량|시청률|지지율|경쟁률|합격률|성장률|상승률|수익률|점유율|고공행진|기준|성능|스펙|기술|부동산|높이\s*사(?:다|고|며|면|는|자|지|아|았|요)|높이\s*산(?:다|다고|데)|높이\s*샀/;
+const HEIGHT_IMMEDIATE_METRICS_NEXT_RE =
+  /^(?:평가|사(?:다|고|며|면|는|자|지|아|았|요)|산(?:다|다고|데)|샀|책정|산정|인정|측정|기록|유지|형성)/;
+const HEIGHT_CAUSATIVE_VERB_RE =
+  /^높이(?:다|고|며|면|자|지|네|던|려|기|게|시|셔|셨|십|세|겠|죠|니|나|어|었|요)/;
+
+const SAEJANG_PART_BATCHIM_TAIL =
+  '(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|에는|에서는|에도|에게|한테|께|까지|부터|조차|마저|처럼|보다|이나|이라도|뿐|만큼|이야|이여|이다|입니다|이고|인데|들(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|까지|부터)?)?';
+const SAEJANG_PART_VOWEL_TAIL =
+  '(?:는|가|를|와|로|랑|의|도|만|에|에서|에는|에서는|에도|에게|한테|께|까지|부터|조차|마저|처럼|보다|나|라도|뿐|만큼|야|여|다|입니다|고|ㄴ데|들(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|까지|부터)?)?';
+const SAEJANG_TAIL_RE = new RegExp(
+  `^(?:(?:속|안|밖|문|옆|밑|창살)${SAEJANG_PART_BATCHIM_TAIL}|(?:위|아래|열쇠)${SAEJANG_PART_VOWEL_TAIL}|(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|에는|에서는|에도|에게|한테|께|까지|부터|조차|마저|처럼|보다|이나|이라도|뿐|만큼|이야|이여|이다|입니다|이고|인데|아|야|이네|이군|이구나|이잖아|이죠|인가|인지)|들(?:은|이|을|과|으로|로|이랑|의|도|만|에|에서|까지|부터)?)?$`
+);
+
+const JOGAK_FOOD_PREFIX_RE =
+  /(?:피자|케이크|케익|빵|수박|치즈|과일|두부|고기|초콜릿|초코|파이|타르트|스콘|쿠키|사과|감자|당근|고구마|딸기|망고|멜론|메론|복숭아|바나나|토마토|오이|양파|버터|떡|치킨|만두|생선|연어|참치|어묵|김치|호박|과자|디저트|음식|간식)$/;
+const JOGAK_SCULPTURE_PREFIX_RE =
+  /(?:대리석|석고|청동|화강암|화강석|얼음|모래|목재|나무|현대|추상|미술|예술|인체|반신|전신)$/;
+const JOGAK_FOOD_WORD_RE =
+  /(?:피자|케이크|케익|빵|식빵|바게트|크루아상|수박|치즈|과일|두부|고기|소고기|돼지고기|닭고기|스테이크|베이컨|햄|초콜릿|초코|파이|타르트|스콘|쿠키|사과|감자|고구마|당근|양파|오이|토마토|딸기|망고|멜론|메론|파인애플|복숭아|키위|오렌지|레몬|자몽|귤|바나나|아보카도|버터|떡|카스텔라|카스테라|브라우니|마카롱|와플|팬케이크|도넛|샌드위치|김밥|초밥|생선|연어|참치|어묵|만두|치킨|피클|단무지|김치|마늘|생강|호박|단호박|브로콜리|양배추|배추|파전|부침개|과자|크래커|비스킷|디저트|음식|간식|안주|식사|도시락|샐러드)/;
+const JOGAK_BARE_FOOD_WORD_RE = /^(?:배|무)(?:를|가|는|와|도|만|의|랑|이나|라도)?$/;
+const JOGAK_EAT_NEXT_RE =
+  /^(?:먹|씹|삼키|삼켜|삼켰|베어|맛보|맛있|맛없|달콤|고소|바삭|촉촉|짭짤|매콤|새콤|시원|따뜻|따끈|식었|배불|남겼|남겨|나눠|잘라|썰|포장|배달|시켰|시켜|구워|구웠|튀겨|튀겼|삶아|삶았|볶아|볶았|데워|데웠)/;
+const JOGAK_SCULPTURE_PREV_RE =
+  /(?:대리석|석고|청동|화강암|화강석|목재|현대|추상|회화|미술|예술|박물관|미술관|전시|부조|환조)(?:은|는|이|가|을|를|의|와|과|랑|으로|로|에|에서)?$/;
+const JOGAK_SCULPTURE_NEXT_RE =
+  /^(?:작품|전시|미술|예술|기법|양식|분야|전공|학과|작가|미남|미녀)/;
+
+const BICHUL_TAIL_RE =
+  /^(?:$|까(?:요)?|게(?:요)?|래(?:요)?|지(?:도|는|만|요)?|뿐(?:이[가-힣]*)?|만큼|수록|듯(?:이|하[가-힣]*)?|터(?:이[가-힣]*)?|텐데(?:요)?|테니(?:까(?:요)?)?|걸(?:요)?|만(?:하[가-힣]*)?|뻔(?:했[가-힣]*|하[가-힣]*)?|거(?:야|다|라|든(?:요)?|예요|에요)?|건(?:데(?:요)?|가(?:요)?|지)?|것(?:이[가-힣]*|은|을|도|만)?)$/;
+const BICHUN_TAIL_RE =
+  /^(?:$|다(?:고(?:요)?|니(?:까)?|면|며|네(?:요)?|는|더라)?|데(?:요|도)?|지(?:도|는|만|요)?|가(?:요)?|걸(?:요)?|채(?:로)?|듯(?:이)?|만(?:큼)?|바|편|척|거(?:야|다|예요|에요)?|건(?:데)?|것(?:이[가-힣]*|은|을|도|만)?)$/;
+const BICHU_SLANG_NEIGHBOR_RE =
+  /(?:추천|비추천|강추|개추|싫어요|좋아요|누르|눌러|눌렀|박아|박았|테러|폭탄|사양|자제|댓글|게시글|리뷰|후기|별점|평점|구독|어그로)/;
+const BICHUDA_KEYS: ReadonlySet<string> = new Set([
+  '비춘', '비추는', '비춰', '비췄', '비추어', '비추고', '비추면', '비추며', '비출',
+]);
+const BICHUDA_LIGHT_CUE_RE =
+  /달빛|햇빛|햇살|별빛|불빛|조명|손전등|가로등|등불|촛불|형광등|서광|광선|빛살|여명|노을|태양|(?<![가-힣])빛(?=$|[^가-힣]|(?:이|은|을|으로|로|에|의|도|만|과|처럼|보다)(?:$|[^가-힣]))/;
+const BICHU_COUNT_NEXT_RE =
+  /^\d[\d,]*(?:개|표|건|회|번|점|명|프로|%)(?:$|[^가-힣]|(?:가|는|도|만|나|이나|씩|쯤|정도|넘|이상|이하|미만|초과|받|달|찍|박))/;
+
+const PIHAEGA_VERB_TAIL_RE =
+  /^(?:다(?:가|고|니|니까|면|며|네|던|더라)?|고(?:요|서|도|는|만|자)?|며(?:요)?|면(?:서(?:요|는|도)?)?|는(?:데|지|가|걸|구나|군|다|듯)?|자(?:고|고요|마자|면|며|니|는|네|꾸나)?|지(?:요|만|도|는|를|말고|않[가-힣]*|못[가-힣]*)?|니(?:까(?:요)?|라)?|네(?:요)?|냐(?:고|고요)?|라(?:고|며|면|니|도)?|던(?:가|데|지)?|더라(?:고|도|면|니)?|려(?:고|면|며|나|니|는|다)?|리(?:라|요|까)?|기(?:요|는|도|를|만|에|로|가)?|게(?:요|나|서|도|는|만)?|요|서(?:요|는|도)?|도(?:요)?|야(?:지|죠|만|돼|되|겠[가-힣]*)?|(?:시|셔|셨|십|세|겠)[가-힣]*|잖아(?:요)?|죠)$/;
+const PIHAEGAN_TAIL_RE =
+  /^(?:$|다(?:고(?:요)?|니(?:까)?|면|며|네(?:요)?|는|더라)?|데(?:요|도)?|지(?:도|는|만|요)?|가(?:요)?|걸(?:요)?|채(?:로)?|듯(?:이)?)$/;
+const PIHAEGAL_TAIL_RE = BICHUL_TAIL_RE;
+const PIHAEGAGE_DAMAGE_NEXT_RE =
+  /^(?:지원|보상|복구|구제|대출|접수|조사|현황|신고|수습|대상|주인|사장|업주|소상공인|자영업)/;
+const PIHAEGAGE_DAMAGE_PREV_RE =
+  /(?:홍수|태풍|침수|화재|폭우|수해|지진|산불|폭설|재난|재해|사고|사기|절도|강도|폭력|파손|영업|상권|시장|전통시장)$/;
+
+const GAJA_TAIL_RE =
+  /^(?:$|고(?:요)?|구(?:요|나)?|꾸나|요|마자|면|며|니(?:까(?:요)?)?|는|네(?:요)?)$/;
+const GAZA_CONTEXT_NEXT_RE =
+  /^(?:지구|시티|시(?:의|에|에서|는|가|를)?$|지역|북부|남부|중부|동부|서부|전역|국경|휴전|전쟁|봉쇄|난민|난민촌|민간인|피난민|주민|공습|폭격|포격|사망자|사상자|부상자|희생자|인질|사태|회랑|항구|해안|분쟁|교전|지상전|지상군|철수|진입|침공|피란|구호|임시휴전|인도적)/;
+const GAZA_PLACE_NEXT_RE = /^(?:병원|학교|캠프|시내|도심|주택가|시설|인근|일대)/;
+const GAZA_INCIDENT_AFTER_PLACE_RE =
+  /^(?:공습|폭격|포격|타격|피격|사망|사상|부상|희생|피해|붕괴|파괴|봉쇄|진입|교전|난민|구호|철수|휴전|전쟁|사태)/;
+const GAZA_CONTEXT_PREV_RE = /(?:팔레스타인|이스라엘|하마스|중동|라파|칸유니스)$/;
+
 const TWO_TOKEN_MOM_RE =
   /^몸(?:은|는|이|가|을|를|의|도|만|에게|한테|께|으로|로|까지|부터|조차|마저)?$/;
 
@@ -590,6 +656,23 @@ function isBlockedInnerMatch(word: string, start: number, end: number): boolean 
   if (sub === '투어' && start > 0 && /^(?:(?:앞|맞|입|말)?다|서)$/.test(word.slice(0, start))) {
     return true;
   }
+  if (sub === '조각' && start > 0) {
+    const rawBefore = word.slice(0, start);
+    const before = rawBefore.replace(/(?:한|두|세|네|반|\d+)$/, '');
+    if (
+      JOGAK_FOOD_PREFIX_RE.test(rawBefore) ||
+      JOGAK_SCULPTURE_PREFIX_RE.test(rawBefore) ||
+      rawBefore === '배' ||
+      rawBefore === '무' ||
+      (before.length > 0 &&
+        (JOGAK_FOOD_PREFIX_RE.test(before) ||
+          JOGAK_SCULPTURE_PREFIX_RE.test(before) ||
+          before === '배' ||
+          before === '무'))
+    ) {
+      return true;
+    }
+  }
   return hasUnrelatedTail(word, sub, end);
 }
 
@@ -804,6 +887,7 @@ function pickHyperbolicNumber(word: string, nextWord: string, rand: () => number
   const match = word.match(/^(\d[\d,]*)(억|조|%)(.*)$/);
   if (
     !match ||
+    (match[2] === '조' && match[3].startsWith('각')) ||
     /^(?:원|달러|엔)/.test(match[3]) ||
     /^(?:원|달러|엔)/.test(nextWord) ||
     /^\d[\d,]*(?:만|억)?(?:원|달러|엔)/.test(nextWord)
@@ -1120,13 +1204,29 @@ function isBridgeableEmojiToken(token: TextToken | undefined): boolean {
   );
 }
 
-function readWordLeft(tokens: readonly TextToken[], beforeIndex: number): string {
+function isInnerWordKeycap(tokens: readonly TextToken[], index: number): boolean {
+  const tok = tokens[index];
+  return (
+    tok !== undefined &&
+    tok.type === 'other' &&
+    /^[0-9]\uFE0F?\u20E3$/.test(tok.value) &&
+    tokens[index - 1]?.type === 'word' &&
+    PURE_HANGUL_RE.test(tokens[index - 1].value) &&
+    tokens[index + 1]?.type === 'word' &&
+    PURE_HANGUL_RE.test(tokens[index + 1].value)
+  );
+}
+
+function readWordLeftWithIndex(
+  tokens: readonly TextToken[],
+  beforeIndex: number
+): { word: string; startIndex: number } {
   let k = beforeIndex - 1;
   while (k >= 0 && isBridgeableEmojiToken(tokens[k])) {
     k -= 1;
   }
   if (k < 0 || tokens[k].type !== 'space') {
-    return '';
+    return { word: '', startIndex: beforeIndex };
   }
   k -= 1;
   while (
@@ -1137,16 +1237,21 @@ function readWordLeft(tokens: readonly TextToken[], beforeIndex: number): string
     k -= 1;
   }
   if (k < 0 || tokens[k].type !== 'word') {
-    return '';
+    return { word: '', startIndex: beforeIndex };
   }
   const parts: string[] = [];
-  while (k >= 0 && (tokens[k].type === 'word' || isBridgeableEmojiToken(tokens[k]))) {
+  let startIndex = k;
+  while (
+    k >= 0 &&
+    (tokens[k].type === 'word' || isBridgeableEmojiToken(tokens[k]) || isInnerWordKeycap(tokens, k))
+  ) {
     if (tokens[k].type === 'word') {
       parts.push(tokens[k].value);
+      startIndex = k;
     }
     k -= 1;
   }
-  return parts.reverse().join('');
+  return { word: parts.reverse().join(''), startIndex };
 }
 
 function readWordRight(
@@ -1173,7 +1278,10 @@ function readWordRight(
   }
   let word = '';
   let endIndex = k;
-  while (k < tokens.length && (tokens[k].type === 'word' || isBridgeableEmojiToken(tokens[k]))) {
+  while (
+    k < tokens.length &&
+    (tokens[k].type === 'word' || isBridgeableEmojiToken(tokens[k]) || isInnerWordKeycap(tokens, k))
+  ) {
     if (tokens[k].type === 'word') {
       word += tokens[k].value;
       endIndex = k;
@@ -1183,7 +1291,117 @@ function readWordRight(
   return { word, endIndex };
 }
 
-function isKoHomographBlocked(key: string, word: string, prevWord: string, nextValue: string, rhetoric: LineOptions['rhetoric']): boolean {
+function readRightWordsForBichu(
+  tokens: readonly TextToken[],
+  afterIndex: number,
+  maxWords = 3
+): string[] {
+  const words: string[] = [];
+  let cursor = afterIndex;
+  let prevWasQuestion = false;
+  while (words.length < maxWords) {
+    let k = cursor + 1;
+    while (
+      k < tokens.length &&
+      (isBridgeableEmojiToken(tokens[k]) ||
+        (prevWasQuestion && tokens[k].type === 'other' && /^❓+$/.test(tokens[k].value)))
+    ) {
+      k += 1;
+    }
+    if (k >= tokens.length || tokens[k].type !== 'space') {
+      break;
+    }
+    k += 1;
+    while (
+      k < tokens.length &&
+      (isBridgeableEmojiToken(tokens[k]) ||
+        (prevWasQuestion && tokens[k].type === 'other' && /^❓+$/.test(tokens[k].value)) ||
+        (tokens[k].type === 'space' &&
+          (isBridgeableEmojiToken(tokens[k - 1]) ||
+            (prevWasQuestion && tokens[k - 1]?.type === 'other' && /^❓+$/.test(tokens[k - 1].value)))))
+    ) {
+      k += 1;
+    }
+    if (k >= tokens.length) {
+      break;
+    }
+    let word = '';
+    let endIndex = k;
+    if (tokens[k].type === 'other' && /^[0-9]\uFE0F?\u20E3$/.test(tokens[k].value)) {
+      word += tokens[k].value[0];
+      endIndex = k;
+      k += 1;
+    }
+    if (word === '' && tokens[k]?.type !== 'word') {
+      break;
+    }
+    while (
+      k < tokens.length &&
+      (tokens[k].type === 'word' || isBridgeableEmojiToken(tokens[k]) || isInnerWordKeycap(tokens, k))
+    ) {
+      if (tokens[k].type === 'word') {
+        word += tokens[k].value;
+        endIndex = k;
+      }
+      k += 1;
+    }
+    if (word === '') {
+      break;
+    }
+    words.push(word);
+    prevWasQuestion = QUESTION_WORDS.has(word) || QUESTION_PREFIX_RE.test(word);
+    cursor = endIndex;
+  }
+  return words;
+}
+
+function isSentenceSplitToken(tokens: readonly TextToken[], index: number): boolean {
+  const tok = tokens[index];
+  if (!tok) {
+    return false;
+  }
+  if (tok.type === 'punct' && /[.!?…]/.test(tok.value)) {
+    const prev = tokens[index - 1];
+    const next = tokens[index + 1];
+    if (
+      tok.value === '.' &&
+      prev?.type === 'word' &&
+      /\d$/.test(prev.value) &&
+      next?.type === 'word' &&
+      /^\d/.test(next.value)
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return tok.type === 'other' && STOP_EMOJI_RE.test(tok.value);
+}
+
+function getSentenceCueText(tokens: readonly TextToken[], tokenIndex: number): string {
+  let start = tokenIndex;
+  while (start > 0 && !isSentenceSplitToken(tokens, start - 1)) {
+    start -= 1;
+  }
+  let end = tokenIndex + 1;
+  while (end < tokens.length && !isSentenceSplitToken(tokens, end)) {
+    end += 1;
+  }
+  return toKoreanCueText(
+    tokens
+      .slice(start, end)
+      .map((t) => t.value)
+      .join('')
+  );
+}
+
+function isKoHomographBlocked(
+  key: string,
+  word: string,
+  prevWord: string,
+  nextValue: string,
+  rhetoric: LineOptions['rhetoric'],
+  nextNextValue = ''
+): boolean {
   if (key === '의사') {
     return (
       /(?:방문|구매|참여|참석|이직|퇴사|결혼|찬성|반대|협조|지원|계약|합의|거절|수락)$/.test(prevWord) ||
@@ -1316,6 +1534,18 @@ function isKoHomographBlocked(key: string, word: string, prevWord: string, nextV
   ) {
     return true;
   }
+  if (
+    key === '가자' &&
+    (!GAJA_TAIL_RE.test(word.slice(2)) ||
+      GAZA_CONTEXT_NEXT_RE.test(nextValue) ||
+      GAZA_CONTEXT_PREV_RE.test(prevWord) ||
+      (GAZA_PLACE_NEXT_RE.test(nextValue) && GAZA_INCIDENT_AFTER_PLACE_RE.test(nextNextValue)))
+  ) {
+    return true;
+  }
+  if (key === '지구' && prevWord === '가자') {
+    return true;
+  }
   return false;
 }
 
@@ -1338,13 +1568,30 @@ function semanticRepeatEmojis(
   return distinctive.length > 0 ? distinctive : base;
 }
 
+function isJogakContextBlocked(
+  prevWords: readonly string[],
+  nextWords: readonly string[]
+): boolean {
+  const isFoodToken = (tok: string): boolean =>
+    tok !== '' && (JOGAK_FOOD_WORD_RE.test(tok) || JOGAK_BARE_FOOD_WORD_RE.test(tok));
+  return (
+    prevWords.some(isFoodToken) ||
+    nextWords.slice(0, 2).some(isFoodToken) ||
+    JOGAK_EAT_NEXT_RE.test(nextWords[0] ?? '') ||
+    prevWords.slice(0, 2).some((tok) => JOGAK_SCULPTURE_PREV_RE.test(tok)) ||
+    JOGAK_SCULPTURE_NEXT_RE.test(nextWords[0] ?? '')
+  );
+}
+
 function isBlockedContextDictKey(
   key: string,
   word: string,
   end: number,
-  prevWord: string,
-  nextWords: readonly string[]
+  prevWords: readonly string[],
+  nextWords: readonly string[],
+  bichuNextWords: readonly string[] = nextWords
 ): boolean {
+  const prevWord = prevWords[0] ?? '';
   const nextValue = nextWords[0] ?? '';
   if (isWordFinalPrayerKey(key) && end !== word.length) {
     return true;
@@ -1412,6 +1659,60 @@ function isBlockedContextDictKey(
       ANGI_ABSTRACT_PREV_RE.test(prevWord) ||
       (key === '안겨' && /^안겨(?:주|줘|줬|준|줄)/.test(word)))
   ) {
+    return true;
+  }
+  if (key === '새장' && !SAEJANG_TAIL_RE.test(word.slice(2))) {
+    return true;
+  }
+  if (
+    key === '조각' &&
+    (hasUnrelatedTail(word, '조각', end) || isJogakContextBlocked(prevWords, nextWords))
+  ) {
+    return true;
+  }
+  if (key === '비출' && !BICHUL_TAIL_RE.test(word.slice(2))) {
+    return true;
+  }
+  if (key === '비춘' && !BICHUN_TAIL_RE.test(word.slice(2))) {
+    return true;
+  }
+  if (key === '비추는' || key === '비추고' || key === '비추면') {
+    const tail = word.slice(3);
+    const validTail =
+      key === '비추는'
+        ? /^(?:$|데(?:요|도)?|지(?:도|는|만|요)?|가(?:요)?|걸(?:요)?|구나|군(?:요)?|다(?:고|니|면|며|네)?|대로|듯(?:이)?|바|편|척|거(?:야|다|예요|에요)?|건(?:데)?|것(?:이[가-힣]*|은|을|도|만)?)$/.test(tail)
+        : key === '비추고'
+          ? /^(?:$|요|서(?:요|는|도)?|도(?:요)?|는|만|자|나(?:서)?|야)$/.test(tail)
+          : /^(?:$|서(?:요|는|도)?)$/.test(tail);
+    const bn0 = bichuNextWords[0] ?? '';
+    const bn1 = bichuNextWords[1] ?? '';
+    const hasCountCue =
+      key === '비추는' &&
+      (BICHU_COUNT_NEXT_RE.test(bn0) ||
+        (/^(?:\d[\d,]*|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇)$/.test(bn0) &&
+          /^(?:개|표|건|회|번|점)/.test(bn1)));
+    const hasSlangNeighbor = [...prevWords.slice(0, 2), ...bichuNextWords.slice(0, 3)].some(
+      (tok) => tok !== '' && BICHU_SLANG_NEIGHBOR_RE.test(tok)
+    );
+    if (!validTail || hasCountCue || hasSlangNeighbor) {
+      return true;
+    }
+  }
+  if (key === '피해가') {
+    if (!PIHAEGA_VERB_TAIL_RE.test(word.slice(3))) {
+      return true;
+    }
+    if (
+      word.startsWith('피해가게') &&
+      (PIHAEGAGE_DAMAGE_NEXT_RE.test(nextValue) || PIHAEGAGE_DAMAGE_PREV_RE.test(prevWord))
+    ) {
+      return true;
+    }
+  }
+  if (key === '피해간' && !PIHAEGAN_TAIL_RE.test(word.slice(3))) {
+    return true;
+  }
+  if (key === '피해갈' && !PIHAEGAL_TAIL_RE.test(word.slice(3))) {
     return true;
   }
   return false;
@@ -1707,7 +2008,14 @@ function collectLineCandidates(
     const nextNextValue = next2.word;
     const next3 = next2.word ? readWordRight(tokens, next2.endIndex) : { word: '', endIndex: ti };
     const nextWords: readonly string[] = [nextValue, nextNextValue, next3.word];
-    const prevWord = readWordLeft(tokens, ti);
+    const prev1 = readWordLeftWithIndex(tokens, ti);
+    const prevWord = prev1.word;
+    const prev2 = prev1.word ? readWordLeftWithIndex(tokens, prev1.startIndex) : { word: '', startIndex: ti };
+    const prev3 = prev2.word ? readWordLeftWithIndex(tokens, prev2.startIndex) : { word: '', startIndex: ti };
+    const prevWords: readonly string[] = [prevWord, prev2.word, prev3.word];
+    const bichuNextWords: readonly string[] = w.startsWith('비추')
+      ? readRightWordsForBichu(tokens, ti, 3)
+      : nextWords;
 
     const prevBracketEmoji =
       tokens[ti - 1]?.type === 'punct' &&
@@ -1961,7 +2269,9 @@ function collectLineCandidates(
         const rawTemplate = MULTI_SYLLABLE_PUNS[punKey].replace(/\{P\}/g, persona);
         const idx = w.indexOf(punKey);
         const insertions = parsePunInsertions(w, idx, rawTemplate).filter(
-          ([, emoji]) => !(isMarkedByStop && emoji === '❓')
+          ([, emoji]) =>
+            !(isMarkedByStop && emoji === '❓') &&
+            !(punKey === '사망' && !opts.splitWords && /[0-9]\uFE0F?\u20E3/.test(emoji))
         );
         if (insertions.length > 0) {
           const punEmojis = insertions.map(([, em]) => em).join('');
@@ -2033,7 +2343,8 @@ function collectLineCandidates(
       (!isClauseClosed && (isPostAnNegated || /^(?:않|아니|못|없)/.test(nextValue))) ||
       /(?:않|못하|못했|못할|없다|없어|없음|없었|없네|없지|없고|아니)/.test(w);
     const hasUsableDict = (key: string, end: number): boolean =>
-      Object.hasOwn(dict, key) && !isBlockedContextDictKey(key, w, end, prevWord, nextWords);
+      Object.hasOwn(dict, key) &&
+      !isBlockedContextDictKey(key, w, end, prevWords, nextWords, bichuNextWords);
     const isGraspJwi =
       (JWI_VERB_RE.test(w) || /^쥔(?:다|지|게|고|채)?$/.test(w)) &&
       JWI_GRASP_PREV_RE.test(prevWord);
@@ -2078,7 +2389,7 @@ function collectLineCandidates(
     }
     if (
       firstHit &&
-      (isKoHomographBlocked(firstHit.key, w, prevWord, nextValue, opts.rhetoric) ||
+      (isKoHomographBlocked(firstHit.key, w, prevWord, nextValue, opts.rhetoric, nextNextValue) ||
         isNegatedPositive(firstHit.key))
     ) {
       firstHit = null;
@@ -2096,7 +2407,8 @@ function collectLineCandidates(
         (sub, s, e) =>
           Object.hasOwn(dict, sub) &&
           !(s > 0 && WORD_INITIAL_KEYS.has(sub)) &&
-          !(s === 0 && isBlockedContextDictKey(sub, w, e, prevWord, nextWords)) &&
+          !(s === 0 && isBlockedContextDictKey(sub, w, e, prevWords, nextWords, bichuNextWords)) &&
+          !(sub === '조각' && isJogakContextBlocked(prevWords, nextWords)) &&
           !(isWordFinalPrayerKey(sub) && e !== w.length) &&
           !isBlockedInnerMatch(w, s, e) &&
           !isBlockedByKoreanNegation(negProtection, s, e, sub, EXPLICIT_NEGATIVE_COMPOUND_KEYS),
@@ -2143,6 +2455,16 @@ function collectLineCandidates(
         ) {
           pool = ['🎆'];
         }
+      } else if (hit.key === '높이') {
+        const heightClauseCue = getSentenceCueText(tokens, ti);
+        const isHeightSkyClause =
+          !HEIGHT_CAUSATIVE_VERB_RE.test(w) &&
+          !HEIGHT_IMMEDIATE_METRICS_NEXT_RE.test(nextValue) &&
+          (HEIGHT_EXPLICIT_SKY_RE.test(heightClauseCue) ||
+            (HEIGHT_MOTION_UP_RE.test(heightClauseCue) && !HEIGHT_METRICS_RE.test(heightClauseCue)));
+        if (isHeightSkyClause) {
+          pool = ['⬆️', '☁️'];
+        }
       }
       const hasImmediatePausePunct =
         tokens[ti + 1]?.type === 'punct' &&
@@ -2154,7 +2476,14 @@ function collectLineCandidates(
         }
       }
       const picked = pickWeightedEmoji(pool, rand);
-      const boost = isHype && HYPE_INTENSIFIERS.has(hit.key) ? 90 : hit.score;
+      const hasBichudaLightBoost =
+        BICHUDA_KEYS.has(hit.key) &&
+        BICHUDA_LIGHT_CUE_RE.test(getSentenceCueText(tokens, ti));
+      const boost = hasBichudaLightBoost
+        ? Math.max(hit.score, 98)
+        : isHype && HYPE_INTENSIFIERS.has(hit.key)
+          ? 90
+          : hit.score;
       pushCandidate(hit.end, hit.start, hit.end, picked, boost, 'word', {
         isTightPromo: isPromo && PROMO_TIGHT_STEMS.has(hit.key),
         stackable: isHype && HYPE_INTENSIFIERS.has(hit.key),
@@ -2362,7 +2691,7 @@ function collectLineCandidates(
       const stemIndexEmojis = hasStemIndexKey ? getKoIndexEmojis(stem) : [];
       if (exactIndexEmojis.length > 0) {
         if (
-          !isKoHomographBlocked(w, w, prevWord, nextValue, opts.rhetoric) &&
+          !isKoHomographBlocked(w, w, prevWord, nextValue, opts.rhetoric, nextNextValue) &&
           !isNegatedPositive(w)
         ) {
           const picked = pickOne(exactIndexEmojis.slice(0, 2), rand);
@@ -2374,7 +2703,7 @@ function collectLineCandidates(
         }
       } else if (stemIndexEmojis.length > 0) {
         if (
-          !isKoHomographBlocked(stem, w, prevWord, nextValue, opts.rhetoric) &&
+          !isKoHomographBlocked(stem, w, prevWord, nextValue, opts.rhetoric, nextNextValue) &&
           !isNegatedPositive(stem)
         ) {
           const picked = pickOne(stemIndexEmojis.slice(0, 2), rand);
