@@ -3,6 +3,8 @@
  * @brief Pure, synchronous, offline emojipasta remover with keycap/promo-digit/punctuation restoration and localized whitespace cleanup.
  */
 
+import { detectLanguage } from './language';
+
 export interface RemoveOptions {
   language?: 'ko' | 'ja';
 }
@@ -20,6 +22,7 @@ type Piece =
   | { kind: 'text'; value: string }
   | { kind: 'space'; value: string }
   | { kind: 'removed' }
+  | { kind: 'keycap'; value: string }
   | { kind: 'punct-emoji'; tag: PunctEmojiKind }
   | { kind: 'punct-restored'; value: string };
 
@@ -46,10 +49,54 @@ const FULLWIDTH_DIGIT_RE = /[０-９]/g;
 
 const OPENING_BRACKET_END_RE = /[([{「『（【《〈‘“]$/;
 const CLOSING_PUNCT_START_RE = /^[.,!?;:)\]}’”」』）】》〉、。！？…·｡､]/;
-const CLOSING_BRACKET_START_RE = /^[\])}」』）】》〉’”]/;
 const ENDING_ASCII_OR_FW_STOP_RE = /[!?！？]$/;
 const LEADING_ASCII_OR_FW_STOP_RE = /^[!?！？]/;
 const STANDALONE_STOP_PREFIX_RE = /^[!?！？]+(?:$|[.,;:)\]}。」』）】])/;
+const DIGIT_END_OR_SEP_RE = /[0-9０-９][.,]?$/;
+const DIGIT_START_OR_SEP_RE = /^(?:[0-9０-９]|[.,][0-9０-９])/;
+const TRAILING_HANGUL_RE = /[가-힣]+$/;
+const LEADING_HANGUL_RE = /^[가-힣]+/;
+const LEADING_UNIT_TOKEN_RE = /^[가-힣A-Za-z0-9%]+/;
+const NON_KO_UNIT_RE =
+  /^(?:%|(?:km|cm|mm|ms|min|m|kg|mg|ml|gb|mb|tb|hz|fps|px)(?![A-Za-z0-9]))/i;
+const CLOCK_MINUTES_RE = /^[0-9０-９]{1,2}분(?:[0-9０-９]{1,2}초)?/;
+const CLAUSE_START_LETTER_RE = /^[가-힣A-Za-z]/;
+const MORU_ATTACHED_ENDING_RE = /^(?:는데|지만|더라도|게|고|는|면|겠|지|다|며|니|나|던)/;
+const MORU_SPACED_ENDING_RE =
+  /^(?:게(?:요)?|고(?:요)?|는(?:데(?:요)?|지|구나)?|면(?:서)?|겠(?:어(?:요)?|네(?:요)?|다|지(?:만)?|는데)?|지(?:만(?:요)?|요)?|다(?:고|니|며)?|며|니(?:까(?:요)?)?|나(?:요)?|던(?:데|가)?|더라도)$/;
+const MOLLA_ENDING_RE = /^(?:서(?:요|는|도|야)?|도요?|요)$/;
+
+const KO_COUNTER_SYLLABLES: ReadonlySet<string> = new Set([
+  '원', '명', '개', '번', '회', '시', '분', '초', '월', '년',
+  '층', '호', '열', '등', '위', '점', '배', '살', '세', '장',
+]);
+const KO_COUNTER_SUFFIX_RE =
+  /^(?:(?:은|는|이|가|을|를|의|에|에서|에게|로|으로|도|만|과|와|부터|까지|마다|씩|쯤|째|짜리|이상|이하|미만|초과|이내|어치|정도|가량|이나|나|이라도|라도|밖에|조차|마저|뿐)(?:은|는|이|가|을|를|도|만|에|으로|로|이나|입니다|이에요|예요|이죠)?|입니다|입니까|이에요|예요|이죠|죠|이다|이고|이며|이면|인데|인데도|인데요|이지만|이라|이라고|이라서|라서|이라면|이란|이네요|네요|이군요|군요|이었다|였어요|였습니다|였다|였는데|였지만)?$/;
+
+const HOMOPHONE_SYLLABLES: Readonly<Record<string, ReadonlySet<string>>> = {
+  '0': new Set(['영', '공', '빵']),
+  '1': new Set(['일', '한', '단', '원', '첫']),
+  '2': new Set(['이', '두', '둘', '투']),
+  '3': new Set(['삼', '세', '셋']),
+  '4': new Set(['사', '네', '넷']),
+  '5': new Set(['오']),
+  '6': new Set(['육', '륙']),
+  '7': new Set(['칠']),
+  '8': new Set(['팔']),
+  '9': new Set(['구']),
+};
+
+const NATIVE_NUMBER_HOMOPHONES: Readonly<Record<string, ReadonlySet<string>>> = {
+  '0': new Set(['빵']),
+  '1': new Set(['한', '첫']),
+  '2': new Set(['두', '둘']),
+  '3': new Set(['세', '셋']),
+  '4': new Set(['네', '넷']),
+};
+
+const KNOWN_HOMOPHONE_COUNTER_WORDS: ReadonlySet<string> = new Set([
+  '0:영원', '0:공원', '0:공개', '0:공장', '1:일시', '4:사회', '6:육회', '9:구분', '9:구원',
+]);
 
 const PUNCT_EMOJI_TAGS: Readonly<Record<string, PunctEmojiKind>> = {
   '\u2757': 'e',
@@ -124,6 +171,162 @@ function stripTrailingJoiners(pieces: Piece[]): void {
   } else {
     prev.value = trimmed;
   }
+}
+
+function collectPrevHangul(pieces: readonly Piece[], fromIndex: number): string {
+  let acc = '';
+  for (let k = fromIndex; k >= 0; k -= 1) {
+    const piece = pieces[k];
+    if (piece.kind === 'removed') {
+      continue;
+    }
+    if (piece.kind !== 'text') {
+      break;
+    }
+    const match = piece.value.match(TRAILING_HANGUL_RE);
+    if (!match) {
+      break;
+    }
+    acc = `${match[0]}${acc}`;
+    if (match[0].length < piece.value.length) {
+      break;
+    }
+  }
+  return acc;
+}
+
+function collectRightMatching(
+  pieces: readonly Piece[],
+  fromIndex: number,
+  pattern: RegExp
+): string {
+  let acc = '';
+  for (let k = fromIndex; k < pieces.length; k += 1) {
+    const piece = pieces[k];
+    if (piece.kind === 'removed') {
+      continue;
+    }
+    if (piece.kind !== 'text') {
+      break;
+    }
+    const match = piece.value.match(pattern);
+    if (!match) {
+      break;
+    }
+    acc += match[0];
+    if (match[0].length < piece.value.length) {
+      break;
+    }
+  }
+  return acc;
+}
+
+function findNeighborSkippingRemoved(
+  pieces: readonly Piece[],
+  fromIndex: number,
+  step: -1 | 1
+): Piece | undefined {
+  for (let k = fromIndex; k >= 0 && k < pieces.length; k += step) {
+    if (pieces[k].kind !== 'removed') {
+      return pieces[k];
+    }
+  }
+  return undefined;
+}
+
+function isBareKoCounter(rightToken: string): boolean {
+  if (rightToken.length === 0) {
+    return false;
+  }
+  const first = rightToken[0];
+  if (!KO_COUNTER_SYLLABLES.has(first)) {
+    return false;
+  }
+  const rest = rightToken.slice(1);
+  if (first === '시') {
+    if (rest.startsWith('간') && KO_COUNTER_SUFFIX_RE.test(rest.slice(1))) {
+      return true;
+    }
+    if (rest.startsWith('반') && KO_COUNTER_SUFFIX_RE.test(rest.slice(1))) {
+      return true;
+    }
+    const minMatch = rest.match(CLOCK_MINUTES_RE);
+    if (minMatch && KO_COUNTER_SUFFIX_RE.test(rest.slice(minMatch[0].length))) {
+      return true;
+    }
+  }
+  if (first === '개' && rest.startsWith('월') && KO_COUNTER_SUFFIX_RE.test(rest.slice(1))) {
+    return true;
+  }
+  return KO_COUNTER_SUFFIX_RE.test(rest);
+}
+
+function isHomophonePunKeycap(pieces: readonly Piece[], index: number, value: string): boolean {
+  if (!/^[0-9]$/.test(value)) {
+    return false;
+  }
+  const prevNeighbor = findNeighborSkippingRemoved(pieces, index - 1, -1);
+  const nextNeighbor = findNeighborSkippingRemoved(pieces, index + 1, 1);
+  if (prevNeighbor?.kind === 'keycap' || nextNeighbor?.kind === 'keycap') {
+    return false;
+  }
+  if (prevNeighbor?.kind === 'text' && DIGIT_END_OR_SEP_RE.test(prevNeighbor.value)) {
+    return false;
+  }
+  if (nextNeighbor?.kind === 'text' && DIGIT_START_OR_SEP_RE.test(nextNeighbor.value)) {
+    return false;
+  }
+
+  const prevHangul = collectPrevHangul(pieces, index - 1);
+  if (!prevHangul) {
+    return false;
+  }
+  const lastSyl = prevHangul[prevHangul.length - 1];
+  const matchesHomophone =
+    (HOMOPHONE_SYLLABLES[value]?.has(lastSyl) ?? false) ||
+    (value === '0' && prevHangul.endsWith('제로'));
+  if (!matchesHomophone) {
+    return false;
+  }
+
+  const rightToken = collectRightMatching(pieces, index + 1, LEADING_UNIT_TOKEN_RE);
+  if (NON_KO_UNIT_RE.test(rightToken)) {
+    return false;
+  }
+  if (isBareKoCounter(rightToken)) {
+    const isStandaloneNative =
+      (prevHangul.length === 1 && (NATIVE_NUMBER_HOMOPHONES[value]?.has(prevHangul) ?? false)) ||
+      (value === '0' && prevHangul === '제로');
+    const isKnownWord =
+      prevHangul.length === 1 &&
+      KO_COUNTER_SUFFIX_RE.test(rightToken.slice(1)) &&
+      KNOWN_HOMOPHONE_COUNTER_WORDS.has(`${value}:${prevHangul}${rightToken[0]}`);
+    if (!isStandaloneNative && !isKnownWord) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function resolveKeycaps(pieces: readonly Piece[]): { pieces: Piece[]; restoredKeycaps: number } {
+  const out: Piece[] = [];
+  let restoredKeycaps = 0;
+  for (let i = 0; i < pieces.length; i += 1) {
+    const p = pieces[i];
+    if (p.kind === 'keycap') {
+      if (isHomophonePunKeycap(pieces, i, p.value)) {
+        out.push({ kind: 'removed' });
+      } else {
+        pushText(out, p.value);
+        restoredKeycaps += 1;
+      }
+    } else if (p.kind === 'text') {
+      pushText(out, p.value);
+    } else {
+      out.push(p);
+    }
+  }
+  return { pieces: out, restoredKeycaps };
 }
 
 function restorePunctRun(tags: readonly PunctEmojiKind[]): string {
@@ -213,6 +416,29 @@ function resolvePunctRuns(pieces: readonly Piece[]): Piece[] {
 
     if (precededDirectly || precededAcrossSpace || followedDirectly || followedAcrossSpace) {
       out.push({ kind: 'removed' });
+    } else if (
+      tags.every((tag) => tag === 'q') &&
+      leftPiece?.kind === 'text' &&
+      rightPiece?.kind === 'text'
+    ) {
+      const leftWord = collectPrevHangul(pieces, back);
+      const rightWord = collectRightMatching(pieces, fwd, LEADING_HANGUL_RE);
+      const moruRe = crossedFwdSpace ? MORU_SPACED_ENDING_RE : MORU_ATTACHED_ENDING_RE;
+      if (
+        (leftWord.endsWith('모르') && moruRe.test(rightWord)) ||
+        (leftWord.endsWith('몰라') && MOLLA_ENDING_RE.test(rightWord))
+      ) {
+        while (
+          out.length > 0 &&
+          (out[out.length - 1].kind === 'space' || out[out.length - 1].kind === 'removed')
+        ) {
+          out.pop();
+        }
+        out.push({ kind: 'removed' });
+        i = fwd;
+      } else {
+        out.push({ kind: 'punct-restored', value: restorePunctRun(tags) });
+      }
     } else {
       out.push({ kind: 'punct-restored', value: restorePunctRun(tags) });
     }
@@ -228,10 +454,9 @@ interface ProcessedLine {
   dropped: boolean;
 }
 
-function processLine(line: string): ProcessedLine {
+function processLine(line: string, isJapanese: boolean): ProcessedLine {
   const pieces: Piece[] = [];
   let removedCount = 0;
-  let restoredKeycaps = 0;
 
   const tokenizeRaw = (chunk: string): void => {
     for (const g of segmentGraphemes(chunk)) {
@@ -242,11 +467,10 @@ function processLine(line: string): ProcessedLine {
       const keycapMatch = core.match(KEYCAP_RE);
       if (keycapMatch) {
         stripTrailingJoiners(pieces);
-        pushText(pieces, keycapMatch[1]);
+        pieces.push({ kind: 'keycap', value: keycapMatch[1] });
         if (trailingVoicing) {
           pushText(pieces, trailingVoicing);
         }
-        restoredKeycaps += 1;
         removedCount += 1;
         continue;
       }
@@ -278,12 +502,11 @@ function processLine(line: string): ProcessedLine {
         const baseKeycap = baseRaw.match(KEYCAP_RE);
         if (baseKeycap) {
           stripTrailingJoiners(pieces);
-          pushText(pieces, baseKeycap[1]);
+          pieces.push({ kind: 'keycap', value: baseKeycap[1] });
           pieces.push({ kind: 'removed' });
           if (trailingVoicing) {
             pushText(pieces, trailingVoicing);
           }
-          restoredKeycaps += 1;
           removedCount += 2;
           continue;
         }
@@ -318,7 +541,7 @@ function processLine(line: string): ProcessedLine {
       const prev = pieces[pieces.length - 1];
       if (
         ORPHAN_MARKS_RE.test(g) &&
-        (prev?.kind === 'removed' || prev?.kind === 'punct-emoji')
+        (prev?.kind === 'removed' || prev?.kind === 'punct-emoji' || prev?.kind === 'keycap')
       ) {
         continue;
       }
@@ -357,7 +580,8 @@ function processLine(line: string): ProcessedLine {
     return { text: line, removedCount: 0, restoredKeycaps: 0, dropped: false };
   }
 
-  const afterPunct = resolvePunctRuns(pieces);
+  const { pieces: afterKeycaps, restoredKeycaps } = resolveKeycaps(pieces);
+  const afterPunct = resolvePunctRuns(afterKeycaps);
   const collapsed: Piece[] = [];
   for (const p of afterPunct) {
     const len = collapsed.length;
@@ -427,13 +651,27 @@ function processLine(line: string): ProcessedLine {
       if (prev?.kind === 'text' && next?.kind === 'punct-restored') {
         continue;
       }
-      if (
-        prev?.kind === 'punct-restored' &&
-        (next === undefined ||
-          (next.kind === 'text' && CLOSING_BRACKET_START_RE.test(next.value)))
-      ) {
+      if (prev?.kind === 'punct-restored') {
+        if (
+          next === undefined ||
+          (next.kind === 'text' && CLOSING_PUNCT_START_RE.test(next.value))
+        ) {
+          continue;
+        }
+        cleaned.push({
+          kind: 'space',
+          value: FULLWIDTH_SPACE_RUN_RE.test(p.value) ? '\u3000' : ' ',
+        });
         continue;
       }
+    }
+    if (
+      !isJapanese &&
+      prev?.kind === 'punct-restored' &&
+      p.kind === 'text' &&
+      CLAUSE_START_LETTER_RE.test(p.value)
+    ) {
+      cleaned.push({ kind: 'space', value: ' ' });
     }
     cleaned.push(p);
   }
@@ -450,10 +688,10 @@ function processLine(line: string): ProcessedLine {
  * Plain text without removable emojis is returned verbatim.
  */
 export function removeEmojipasta(input: string, options?: RemoveOptions): RemoveResult {
-  void options;
   if (input.length === 0) {
     return { text: '', removedCount: 0, restoredKeycaps: 0, charCount: 0 };
   }
+  const isJapanese = (options?.language ?? detectLanguage(input)) === 'ja';
 
   const rawParts = input.split(/(\r\n|\n)/);
   const processedLines: ProcessedLine[] = [];
@@ -462,7 +700,7 @@ export function removeEmojipasta(input: string, options?: RemoveOptions): Remove
   let totalKeycaps = 0;
 
   for (let i = 0; i < rawParts.length; i += 2) {
-    const lineResult = processLine(rawParts[i]);
+    const lineResult = processLine(rawParts[i], isJapanese);
     processedLines.push(lineResult);
     totalRemoved += lineResult.removedCount;
     totalKeycaps += lineResult.restoredKeycaps;

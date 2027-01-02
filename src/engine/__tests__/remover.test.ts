@@ -500,3 +500,229 @@ describe('Astra review regressions', () => {
     expectIdempotent('진짜? 대박 🔥 ❗', { text: '진짜? 대박!', removedCount: 2 });
   });
 });
+
+describe('real-world meme hardening (homophone keycaps, punctuation spacing, semantic question)', () => {
+  const expectIdempotent = (
+    input: string,
+    expected: Partial<ReturnType<typeof removeEmojipasta>>,
+    options?: { language?: 'ko' | 'ja' }
+  ) => {
+    const pass1 = removeEmojipasta(input, options);
+    expect(pass1, `pass1 for ${JSON.stringify(input)}`).toMatchObject(expected);
+    const pass2 = removeEmojipasta(pass1.text, options);
+    expect(pass2, `pass2 for ${JSON.stringify(input)}`).toEqual({
+      text: pass1.text,
+      removedCount: 0,
+      restoredKeycaps: 0,
+      charCount: pass1.charCount,
+    });
+  };
+
+  it('strips standalone homophone pun keycaps without incrementing restoredKeycaps', () => {
+    const cases: readonly [string, string, number][] = [
+      ['원1️⃣집행', '원집행', 1],
+      ['한1️⃣참', '한참', 1],
+      ['한1️⃣차례', '한차례', 1],
+      ['단1️⃣하나', '단하나', 1],
+      ['일1️⃣찍', '일찍', 1],
+      ['사4️⃣이2️⃣에', '사이에', 2],
+      ['이2️⃣세계', '이세계', 1],
+      ['이2️⃣세🌍계', '이세계', 2],
+      ['이2️⃣세상', '이세상', 1],
+      ['이2️⃣세포', '이세포', 1],
+      ['이2️⃣세트', '이세트', 1],
+      ['이2️⃣세력', '이세력', 1],
+      ['이2️⃣꿈', '이꿈', 1],
+      ['네4️⃣앞에', '네앞에', 1],
+      ['네4️⃣게', '네게', 1],
+      ['사4️⃣실', '사실', 1],
+      ['사4️⃣람', '사람', 1],
+      ['사4️⃣용', '사용', 1],
+      ['각오5️⃣하고', '각오하고', 1],
+      ['구9️⃣속', '구속', 1],
+      ['제일1️⃣', '제일', 1],
+      ['종🔔일1️⃣', '종일', 2],
+      ['종🔔일1️⃣반', '종일반', 2],
+      ['별⭐일1️⃣', '별일', 2],
+      ['오5️⃣해🌞', '오해', 2],
+      ['사4️⃣용🐲불가', '사용불가', 2],
+      ['이2️⃣해', '이해', 1],
+      ['이2️⃣유', '이유', 1],
+      ['삼3️⃣겹살', '삼겹살', 1],
+      ['육6️⃣회', '육회', 1],
+      ['칠7️⃣전팔8️⃣기', '칠전팔기', 2],
+      ['팔8️⃣자', '팔자', 1],
+      ['구9️⃣경', '구경', 1],
+      ['영0️⃣원', '영원', 1],
+      ['공0️⃣감', '공감', 1],
+      ['제로0️⃣콜라', '제로콜라', 1],
+      ['제🔥로0️⃣콜라', '제로콜라', 2],
+      ['일📅1️⃣찍', '일찍', 2],
+      ['일1️⃣단', '일단', 1],
+      ['일1️⃣부', '일부', 1],
+      ['일1️⃣반', '일반', 1],
+      ['일1️⃣상', '일상', 1],
+      ['일1️⃣생', '일생', 1],
+      ['일1️⃣정', '일정', 1],
+      ['일1️⃣시', '일시', 1],
+      ['사4️⃣랑', '사랑', 1],
+      ['사4️⃣건', '사건', 1],
+      ['사4️⃣고', '사고', 1],
+      ['사4️⃣회', '사회', 1],
+      ['오5️⃣하', '오하', 1],
+      ['오5️⃣늘', '오늘', 1],
+      ['오5️⃣랜', '오랜', 1],
+      ['오5️⃣직', '오직', 1],
+      ['오5️⃣류', '오류', 1],
+      ['구9️⃣분', '구분', 1],
+      ['구9️⃣조', '구조', 1],
+      ['구9️⃣역', '구역', 1],
+      ['구9️⃣매', '구매', 1],
+      ['이2️⃣야', '이야', 1],
+      ['이2️⃣름', '이름', 1],
+      ['한1️⃣명', '한명', 1],
+      ['두2️⃣개', '두개', 1],
+      ['사4️⃣장님', '사장님', 1],
+      ['한1️⃣장', '한장', 1],
+      ['일🔥1️⃣🔥찍', '일찍', 3],
+      ['일1️⃣\u200D🔥찍', '일찍', 2],
+    ];
+    for (const [input, text, removedCount] of cases) {
+      expectIdempotent(input, { text, removedCount, restoredKeycaps: 0 });
+    }
+  });
+
+  it('keeps genuine numeric, adjacent, and counter-required keycap restorations intact', () => {
+    const cases: readonly [string, string, number][] = [
+      ['1️⃣2️⃣3️⃣', '123', 3],
+      ['3️⃣0️⃣분', '30분', 2],
+      ['5️⃣0️⃣0️⃣0️⃣원', '5000원', 4],
+      ['2️⃣0️⃣2️⃣6️⃣년', '2026년', 4],
+      ['2026️⃣', '2026', 1],
+      ['1️⃣00', '100', 1],
+      ['제1️⃣장', '제1장', 1],
+      ['중블 1️⃣열', '중블 1열', 1],
+      ['레벨 5️⃣', '레벨 5', 1],
+      ['TOP 3️⃣', 'TOP 3', 1],
+      ['총 4️⃣명', '총 4명', 1],
+      ['1️⃣위', '1위', 1],
+      ['#️⃣', '#', 1],
+      ['*️⃣', '*', 1],
+      ['도로0️⃣', '도로0', 1],
+      ['단1️⃣명', '단1명', 1],
+      ['사4️⃣원', '사4원', 1],
+      ['할인이2️⃣%', '할인이2%', 1],
+      ['매일1️⃣회', '매일1회', 1],
+      ['나이2️⃣세', '나이2세', 1],
+      ['만두2️⃣개', '만두2개', 1],
+      ['제한1️⃣명', '제한1명', 1],
+      ['내일1️⃣시', '내일1시', 1],
+      ['매일1️⃣회입니다', '매일1회입니다', 1],
+      ['단1️⃣명과', '단1명과', 1],
+      ['단1️⃣명이에요', '단1명이에요', 1],
+      ['매일1️⃣회예요', '매일1회예요', 1],
+      ['단1️⃣명이죠', '단1명이죠', 1],
+      ['매일1️⃣회씩만', '매일1회씩만', 1],
+      ['내일1️⃣시부터는', '내일1시부터는', 1],
+      ['내일1️⃣시까지는', '내일1시까지는', 1],
+      ['단1️⃣명만은', '단1명만은', 1],
+      ['단1️⃣명이라도', '단1명이라도', 1],
+      ['매일1️⃣회라서', '매일1회라서', 1],
+      ['내일1️⃣시30분', '내일1시30분', 1],
+      ['내일1️⃣시30분부터', '내일1시30분부터', 1],
+      ['내일1️⃣시반', '내일1시반', 1],
+      ['길이2️⃣m', '길이2m', 1],
+      ['길이2️⃣m입니다', '길이2m입니다', 1],
+      ['단1️⃣장', '단1장', 1],
+    ];
+    for (const [input, text, count] of cases) {
+      expectIdempotent(input, { text, removedCount: count, restoredKeycaps: count });
+    }
+    expectIdempotent('길이2️⃣🔥0️⃣cm', { text: '길이20cm', removedCount: 3, restoredKeycaps: 2 });
+    expectIdempotent('길이2️⃣🔥00cm', { text: '길이200cm', removedCount: 2, restoredKeycaps: 1 });
+    expectIdempotent('제일1️⃣ 2️⃣번', { text: '제일 2번', removedCount: 2, restoredKeycaps: 1 });
+  });
+
+  it('preserves or inserts single spaces after restored sentence-ending punctuation emojis', () => {
+    expectIdempotent('소🐂탕🍲시🕐작 ‼️ 액션🎬원1️⃣집🏠행🚶 ‼️', {
+      text: '소탕시작!! 액션원집행!!',
+      removedCount: 9,
+      restoredKeycaps: 0,
+    });
+    expectIdempotent('시🕐작 ‼️ 액션', { text: '시작!! 액션', removedCount: 2 });
+    expectIdempotent('시🕐작‼️액션', { text: '시작!! 액션', removedCount: 2 });
+    expectIdempotent('시🕐작‼️🔥액션', { text: '시작!! 액션', removedCount: 3 });
+    expectIdempotent('있지 ❓ 난 🥚', { text: '있지? 난', removedCount: 2 });
+    expectIdempotent('있지❓난', { text: '있지? 난', removedCount: 1 });
+    expectIdempotent('됐다 ‼️ 엘리오', { text: '됐다!! 엘리오', removedCount: 1 });
+    expectIdempotent('됐다‼️엘리오', { text: '됐다!! 엘리오', removedCount: 1 });
+    expectIdempotent('진짜❗Hello', { text: '진짜! Hello', removedCount: 1 });
+    expectIdempotent('끝‼️', { text: '끝!!', removedCount: 1 });
+    expectIdempotent('끝‼️\n다음', { text: '끝!!\n다음', removedCount: 1 });
+    expectIdempotent('"됐다‼️"', { text: '"됐다!!"', removedCount: 1 });
+    expectIdempotent('(됐다‼️)', { text: '(됐다!!)', removedCount: 1 });
+    expectIdempotent('[됐다‼️]', { text: '[됐다!!]', removedCount: 1 });
+    expectIdempotent('{됐다‼️}', { text: '{됐다!!}', removedCount: 1 });
+    expectIdempotent('됐다‼️.', { text: '됐다!!.', removedCount: 1 });
+    expectIdempotent('됐다‼️,', { text: '됐다!!,', removedCount: 1 });
+    expectIdempotent('됐다 ‼️.', { text: '됐다!!.', removedCount: 1 });
+    expectIdempotent('했다 ‼️ "인용문"', { text: '했다!! "인용문"', removedCount: 1 });
+    expectIdempotent(
+      '推しが最高‼️今日も頑張る',
+      { text: '推しが最高!!今日も頑張る', removedCount: 1 },
+      { language: 'ja' }
+    );
+    expectIdempotent(
+      '最高‼️AI最高',
+      { text: '最高!!AI最高', removedCount: 1 },
+      { language: 'ja' }
+    );
+  });
+
+  it('strips mid-word semantic question emojis while preserving genuine questions', () => {
+    expectIdempotent('나🤖도모르 ❓ 게🦀', { text: '나도모르게', removedCount: 3 });
+    expectIdempotent('나도모르❓게', { text: '나도모르게', removedCount: 1 });
+    expectIdempotent('나도 모르 ❓ 고 있었어', { text: '나도 모르고 있었어', removedCount: 1 });
+    expectIdempotent('모르❔겠어', { text: '모르겠어', removedCount: 1 });
+    expectIdempotent('모르❓는', { text: '모르는', removedCount: 1 });
+    expectIdempotent('모르❓면', { text: '모르면', removedCount: 1 });
+    expectIdempotent('모르❓지', { text: '모르지', removedCount: 1 });
+    expectIdempotent('모르❓다', { text: '모르다', removedCount: 1 });
+    expectIdempotent('모르❓는데', { text: '모르는데', removedCount: 1 });
+    expectIdempotent('모르❓지만', { text: '모르지만', removedCount: 1 });
+    expectIdempotent('모르❓더라도', { text: '모르더라도', removedCount: 1 });
+    expectIdempotent('몰라 ❓ 서', { text: '몰라서', removedCount: 1 });
+    expectIdempotent('몰라❓도', { text: '몰라도', removedCount: 1 });
+    expectIdempotent('몰라❓요', { text: '몰라요', removedCount: 1 });
+
+    expectIdempotent('있지❓ 난', { text: '있지? 난', removedCount: 1 });
+    expectIdempotent('왜그래❓', { text: '왜그래?', removedCount: 1 });
+    expectIdempotent('뭐야❓', { text: '뭐야?', removedCount: 1 });
+    expectIdempotent('정말❓', { text: '정말?', removedCount: 1 });
+    expectIdempotent('진짜 몰라❓', { text: '진짜 몰라?', removedCount: 1 });
+    expectIdempotent('너 진짜 몰라 ❓ 요새 다 알아', {
+      text: '너 진짜 몰라? 요새 다 알아',
+      removedCount: 1,
+    });
+    expectIdempotent('너 진짜 몰라 ❓ 도대체 왜', {
+      text: '너 진짜 몰라? 도대체 왜',
+      removedCount: 1,
+    });
+    expectIdempotent('왜 모르❓ 나도 몰라', { text: '왜 모르? 나도 몰라', removedCount: 1 });
+    expectIdempotent('모르❔ 지금 뭐 해', { text: '모르? 지금 뭐 해', removedCount: 1 });
+    expectIdempotent('왜 모르❓ 다시 말해봐', { text: '왜 모르? 다시 말해봐', removedCount: 1 });
+    expectIdempotent('모르❓는구나', { text: '모르는구나', removedCount: 1 });
+    expectIdempotent('모르❓겠어', { text: '모르겠어', removedCount: 1 });
+    expectIdempotent('나도 모르 ❓ 겠어', { text: '나도 모르겠어', removedCount: 1 });
+  });
+
+  it('cleans a combined synthetic meme message across all three rules idempotently', () => {
+    const input =
+      '단1️⃣하나의 사4️⃣이2️⃣에 각오5️⃣하고 원1️⃣집행 시🕐작 ‼️ 나🤖도모르 ❓ 게🦀 이2️⃣세계로 갔다‼️엘리오 총 4️⃣명과 3️⃣0️⃣분 대기';
+    expectIdempotent(input, {
+      text: '단하나의 사이에 각오하고 원집행 시작!! 나도모르게 이세계로 갔다!! 엘리오 총 4명과 30분 대기',
+      removedCount: 15,
+      restoredKeycaps: 3,
+    });
+  });
+});
