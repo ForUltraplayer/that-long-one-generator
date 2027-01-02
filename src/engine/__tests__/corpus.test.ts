@@ -2973,3 +2973,501 @@ describe('Item 218: KO 높이 context and guarded lyrical/action vocabulary (5 s
     }
   }, 60000);
 });
+
+describe('Item 221: KO patch-note word-splitting/homonym fixes and guarded IT/UI/document vocabulary (5 styles × 101 seeds)', () => {
+  const seeds = Array.from({ length: 101 }, (_, i) => i);
+  const styles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'hype', 'promo', 'mild'];
+  const nonMildStyles: readonly (StyleId | 'auto')[] = ['auto', 'madness', 'hype', 'promo'];
+
+  const assertIdempotentAndClean = (
+    source: string,
+    seed: number,
+    style: StyleId | 'auto'
+  ): string => {
+    const once = transformText(source, { language: 'ko', style, seed });
+    const twice = transformText(once.text, { language: 'ko', style, seed });
+    expect(twice.text, `pass2 idempotency [${source}] style=${style} seed=${seed}`).toBe(once.text);
+    const cleaned = removeEmojipasta(once.text, { language: 'ko' });
+    expect(
+      splitGraphemes(cleaned.text).filter(isEmojiGrapheme),
+      `leftover emoji [${source}] style=${style} seed=${seed}: ${cleaned.text}`
+    ).toEqual([]);
+    expect(
+      cleaned.text.replace(/[^가-힣0-9]/g, ''),
+      `text loss [${source}] style=${style} seed=${seed}`
+    ).toBe(source.replace(/[^가-힣0-9]/g, ''));
+    const remPass2 = removeEmojipasta(cleaned.text, { language: 'ko' });
+    expect(remPass2.text, `remover pass2 [${source}] style=${style} seed=${seed}`).toBe(
+      cleaned.text
+    );
+    expect(remPass2.removedCount, `remover pass2 count [${source}] style=${style} seed=${seed}`).toBe(
+      0
+    );
+    return once.text;
+  };
+
+  const stripPromoOpener = (text: string, style: StyleId | 'auto'): string =>
+    style === 'promo'
+      ? text.replace(/^(?:✨|🔧|🎮|🛠️|📊|📰|🎙️|😋|🗿|🖤|⚔️) /, '')
+      : text;
+
+  it('fixes word-splitting, homonym, and awkward fallback bugs across all 5 styles and 101 seeds', () => {
+    const positiveCases: readonly [string, RegExp | null, RegExp | null][] = [
+      ['이미지 복사, 이미지 저장', /이미지\s?🖼️.*복사\s?📋.*저장\s?💾/u, /이미\s?⏳|🥛|🫙/u],
+      ['이미지를 저장했다', /이미지[가-힣]*\s?🖼️.*저장[가-힣]*\s?💾/u, /이미\s?⏳|🥛|🫙/u],
+      ['이미 끝났다', /이미\s?⏳/u, /🖼️/u],
+      ['그대가 좋다', /그대[가-힣]*\s?🫵/u, null],
+      ['그대를 기억해', /그대[가-힣]*\s?🫵/u, null],
+      ['그대여', /그대[가-힣]*\s?🫵/u, null],
+      ['[새 기능] 추가', /새\s?(?:✨|🆕).*기능\s?(?:⚙️|🛠️).*추가\s?➕/u, /🐦/u],
+      ['새 기술 도입', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 버전', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 탭', /새\s?(?:✨|🆕).*탭\s?📑/u, /🐦/u],
+      ['새 파일', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 메뉴 추가', /새\s?(?:✨|🆕).*메뉴\s?📋.*추가\s?➕/u, /🐦|🍽️/u],
+      ['새 창', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 집', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 옷', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 차', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 폰', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 신발', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 노트북', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새가 날아올랐다', /새[가-힣]*\s?🐦/u, /✨|🆕/u],
+      ['작은 새', /새\s?🐦/u, /✨|🆕/u],
+      ['아기 새', /새\s?🐦/u, /✨|🆕/u],
+      ['새소리', /새소리\s?(?:🐦|🎶)/u, /✨|🆕/u],
+      ['철새', /철새\s?🐦/u, /✨|🆕/u],
+      ['새장', /새장\s?(?:🐦|🔒)/u, /✨|🆕/u],
+      ['문장부호 수정', /문장부호\s?(?:📝|📄).*수정\s?(?:🛠️|✏️)/u, /⚜️/u],
+      ['문장을 수정했다', /문장[가-힣]*\s?(?:📝|📄).*수정[가-힣]*\s?(?:🛠️|✏️)/u, /⚜️/u],
+      ['가문의 문장', /문장\s?⚜️/u, /📝|📄/u],
+      ['왕가의 문장', /문장\s?⚜️/u, /📝|📄/u],
+      ['귀족 문장', /문장\s?⚜️/u, /📝|📄/u],
+      ['기사단 문장', /문장\s?⚜️/u, /📝|📄/u],
+      ['쓰레기를 버렸다', /버렸[가-힣]*\s?🗑️/u, null],
+      ['물건을 버리고', /버리[가-힣]*\s?🗑️/u, null],
+      ['미련을 버려', /버려\s?(?:🗑️|💔)/u, null],
+      ['부정 접두 오탐 109종 수정', /부정\s?(?:🚫|❌).*오탐\s?(?:🔍|🐛).*수정\s?(?:🛠️|✏️)/u, /😌|🙂‍↔️/u],
+      ['부정적 평가', /부정적\s?(?:🚫|❌)/u, /😌|🙂‍↔️/u],
+      ['부정행위', /부정행위\s?(?:🚫|❌)/u, /😌|🙂‍↔️/u],
+      ['이미지 저장', /이미지\s?🖼️.*저장\s?💾/u, /🥛|🫙/u],
+      ['파일 저장', /저장\s?💾/u, /🥛|🫙/u],
+      ['김치 저장', /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u],
+      ['냉장 저장', /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u],
+      ['식량 저장', /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u],
+      ['패치노트 요약', /패치노트\s?(?:📋|🛠️)/u, /🩹/u],
+      ['2.4 패치노트', /패치노트\s?(?:📋|🛠️)/u, /🩹/u],
+      ['패치노트 오류 수정', /패치노트\s?(?:📋|🛠️).*수정\s?(?:🛠️|✏️|🔧)/u, /🩹/u],
+      ['앱 패치 배포', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['게임 밸런스 패치', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['서버 패치 적용', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['여드름 패치 붙였다', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['피부 패치', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['니코틴 패치', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['눈가 패치', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['붙이는 패치', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['파스 패치', /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['변환 엔진 개선', /변환\s?🔄.*엔진\s?(?:⚙️|🔧).*개선\s?(?:📈|✨)/u, /🚂|🚒/u],
+      ['게임 엔진', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['검색 엔진', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['렌더링 엔진', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['추론 엔진', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['엔진 교체', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['증기 엔진', /엔진\s?🚂/u, /⚙️|🔧|🚒/u],
+      ['기관차 엔진', /엔진\s?🚂/u, /⚙️|🔧|🚒/u],
+      ['자동차 엔진', /엔진\s?(?:🚗|🔧)/u, /🚂|🚒/u],
+      ['항공기 엔진', /엔진\s?(?:✈️|⚙️)/u, /🚂|🚒/u],
+      ['결과 공유', /결과\s?(?:📊|🎯).*공유\s?(?:📤|🔗)/u, /🛍️/u],
+      ['변환 결과', /변환\s?🔄.*결과\s?(?:📊|🎯)/u, /🛍️/u],
+      ['결과를 확인', /결과[가-힣]*\s?(?:📊|🎯)/u, /🛍️/u],
+    ];
+
+    const blockedCases: readonly [string, RegExp][] = [
+      ['이민국에서 처리했다', /이미\s?⏳|🖼️/u],
+      ['이민 신청', /⏳|🖼️/u],
+      ['이미테이션', /⏳|🖼️/u],
+      ['이미용', /⏳|🖼️/u],
+      ['현재 테마 그대로 렌더링', /그대\s?🫵|🫵/u],
+      ['그대로', /🫵/u],
+      ['그대로다', /🫵/u],
+      ['그대로야', /🫵/u],
+      ['그대로의', /🫵/u],
+      ['그대로인', /🫵/u],
+      ['그대로인데', /🫵/u],
+      ['그대로예요', /🫵/u],
+      ['그 새', /🐦|✨|🆕/u],
+      ['어느 새', /🐦|✨|🆕/u],
+      ['잠시 새', /🐦|✨|🆕/u],
+      ['공백이 붙어 버리던 문제', /🗑️|💔/u],
+      ['붙어버리던', /🗑️|💔/u],
+      ['잊어 버렸다', /🗑️|💔/u],
+      ['잃어 버린', /🗑️|💔/u],
+      ['먹어 버리고', /🗑️|💔/u],
+      ['지워 버려', /🗑️|💔/u],
+      ['지워버려', /🗑️|💔/u],
+      ['사라져 버렸다', /🗑️|💔/u],
+      ['끝내 버리자', /🗑️|💔/u],
+      ['망쳐 버렸다', /🗑️|💔/u],
+      ['깨져 버렸다', /🗑️|💔/u],
+      ['놓쳐 버린', /🗑️|💔/u],
+      ['부정확', /😌|🙂‍↔️|🚫|❌/u],
+      ['부정맥', /😌|🙂‍↔️|🚫|❌/u],
+      ['정부정책', /😌|🙂‍↔️|🚫|❌/u],
+      ['내부정보', /😌|🙂‍↔️|🚫|❌/u],
+    ];
+
+    const failures: string[] = [];
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [text, req, ban] of positiveCases) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const body = stripPromoOpener(out, style);
+          if (req && nonMildStyles.includes(style)) {
+            const isShortSaePair =
+              (style === 'hype' || style === 'promo') &&
+              /^새 (?:탭|창|집|옷|차|폰|신발|노트북)$/.test(text);
+            const isShortBirdPair =
+              (style === 'hype' || style === 'promo') && /^(?:아기|작은) 새$/.test(text);
+            if (isShortSaePair) {
+              if (!/\p{Extended_Pictographic}/u.test(body)) {
+                failures.push(`pos non-empty [${text}] style=${style} seed=${seed} -> ${out}`);
+              } else if (/^새\s?[^\s가-힣]/u.test(body) && !/^새\s?(?:✨|🆕)/u.test(body)) {
+                failures.push(`pos 새 sense [${text}] style=${style} seed=${seed} -> ${out}`);
+              }
+            } else if (isShortBirdPair) {
+              const birdBody = style === 'promo' ? body.replace(/ 🗿$/, '') : body;
+              if (!/\p{Extended_Pictographic}/u.test(birdBody)) {
+                failures.push(`pos non-empty [${text}] style=${style} seed=${seed} -> ${out}`);
+              } else if (/새\s?[^\s가-힣]/u.test(birdBody) && !/새\s?🐦/u.test(birdBody)) {
+                failures.push(`pos bird sense [${text}] style=${style} seed=${seed} -> ${out}`);
+              }
+            } else if (!req.test(body)) {
+              failures.push(`pos req [${text}] style=${style} seed=${seed} -> ${out}`);
+            }
+          }
+          if (ban && ban.test(body)) {
+            failures.push(`pos ban [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+        }
+        for (const [text, ban] of blockedCases) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const body = stripPromoOpener(out, style);
+          if (ban.test(body)) {
+            failures.push(`blocked [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+        }
+      }
+    }
+    const grouped = new Map<string, string>();
+    for (const f of failures) {
+      const key = f.replace(/ seed=\d+.*$/, '');
+      if (!grouped.has(key)) grouped.set(key, f);
+    }
+    expect([...grouped.values()]).toEqual([]);
+  }, 60000);
+
+  it('adds guarded IT/UI/document vocabulary and blocks homonym counterexamples across all 5 styles and 101 seeds', () => {
+    const vocabPositives: readonly [string, RegExp, RegExp | null][] = [
+      ['이미지 복사', /이미지\s?🖼️.*복사\s?📋/u, null],
+      ['결과 공유', /결과\s?(?:📊|🎯).*공유\s?(?:📤|🔗)/u, /🛍️/u],
+      ['공유기 재부팅', /공유기\s?📡/u, /📤|🔗/u],
+      ['버그 수정했다', /수정[가-힣]*\s?(?:🛠️|✏️)/u, null],
+      ['새 기능 추가', /새\s?(?:✨|🆕).*기능\s?(?:⚙️|🛠️).*추가\s?➕/u, /🐦/u],
+      ['탭 전환', /탭\s?📑.*전환\s?🔄/u, null],
+      ['이모지 제거', /제거\s?🧹/u, null],
+      ['텍스트 변환', /텍스트\s?📝.*변환\s?🔄/u, null],
+      ['오프라인 공유 메뉴', /오프라인\s?(?:✈️|📴).*공유\s?(?:📤|🔗).*메뉴\s?📋/u, /🍽️/u],
+      ['메뉴판', /메뉴판\s?(?:🍽️|📋)/u, null],
+      ['점심 메뉴', /메뉴\s?(?:🍽️|📋)/u, null],
+      ['식당 메뉴', /메뉴\s?(?:🍽️|📋)/u, null],
+      ['모바일 화면', /모바일\s?📱/u, null],
+      ['어휘 보강', /어휘\s?(?:📚|📖)/u, null],
+      ['문맥 분석', /문맥\s?(?:📖|🔗)/u, null],
+      ['동음이의어 처리', /동음이의어\s?(?:🗣️|📖)/u, null],
+      ['반의어 충돌', /반의어\s?(?:↔️|📖)/u, null],
+      ['오탐 수정', /오탐\s?(?:🔍|🐛).*수정\s?(?:🛠️|✏️)/u, null],
+      ['성능 개선', /개선\s?(?:📈|✨)/u, null],
+    ];
+
+    const homonymBlocked: readonly [string, RegExp][] = [
+      ['복사뼈가 아프다', /📋/u],
+      ['복사열이 강하다', /📋/u],
+      ['복사꽃', /📋/u],
+      ['복사냉방', /📋/u],
+      ['태양복사', /📋/u],
+      ['적외선복사', /📋/u],
+      ['열복사', /📋/u],
+      ['공유지', /📤|🔗/u],
+      ['공유수면', /📤|🔗|😴|💤/u],
+      ['항공유', /📤|🔗/u],
+      ['가공유', /📤|🔗/u],
+      ['수정과를 마셨다', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['수정과 마셨다', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['수정란', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['수정체', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['자수정', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['백수정', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['인공수정', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['체외수정', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['수정처럼 맑다', /🛠️|✏️|🔧|🔮|🪡/u],
+      ['탭댄스', /📑/u],
+      ['스텝', /📑/u],
+      ['탭핑', /📑/u],
+      ['원탭', /📑/u],
+      ['멀티탭', /📑/u],
+      ['개선문 앞', /📈|✨|✅/u],
+      ['개선장군', /📈|✨|✅/u],
+      ['개선행진', /📈|✨|✅/u],
+      ['공개선언', /📈|✨|✅/u],
+      ['단추가 떨어졌다', /➕|🆕/u],
+      ['배추가 비싸다', /➕|🆕/u],
+      ['고추가 맵다', /➕|🆕/u],
+      ['문제거리', /🧹/u],
+      ['화제거리', /🧹/u],
+      ['결제거절', /🧹/u],
+      ['주변환경', /🔄/u],
+      ['라디오탐지', /🔍|🐛/u],
+      ['바이오탐구', /🔍|🐛/u],
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [text, req, ban] of vocabPositives) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const body = stripPromoOpener(out, style);
+          if (nonMildStyles.includes(style)) {
+            expect(body, `vocab req [${text}] style=${style} seed=${seed} -> ${out}`).toMatch(req);
+          }
+          if (ban) {
+            expect(body, `vocab ban [${text}] style=${style} seed=${seed} -> ${out}`).not.toMatch(ban);
+          }
+        }
+        for (const [text, ban] of homonymBlocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const body = stripPromoOpener(out, style);
+          expect(body, `homonym [${text}] style=${style} seed=${seed} -> ${out}`).not.toMatch(ban);
+        }
+      }
+    }
+  }, 60000);
+
+  it('isolates parallel mixed-sense two-line pairs (both orders) across all 5 styles and 101 seeds', () => {
+    const pairs: readonly [string, RegExp, RegExp | null, RegExp, RegExp | null][] = [
+      ['새 기능 추가\n새가 날아올랐다', /새\s?(?:✨|🆕)/u, /🐦/u, /새[가-힣]*\s?🐦/u, /✨|🆕/u],
+      ['새가 날아올랐다\n새 기능 추가', /새[가-힣]*\s?🐦/u, /✨|🆕/u, /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['여드름 패치\n패치노트', /패치\s?🩹/u, /🛠️|📦|📋/u, /패치노트\s?(?:📋|🛠️)/u, /🩹/u],
+      ['패치노트\n여드름 패치', /패치노트\s?(?:📋|🛠️)/u, /🩹/u, /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['여드름 패치 붙였다\n앱 패치 배포', /패치\s?🩹/u, /🛠️|📦|📋/u, /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['앱 패치 배포\n여드름 패치 붙였다', /패치\s?(?:🛠️|📦)/u, /🩹/u, /패치\s?🩹/u, /🛠️|📦|📋/u],
+      ['쓰레기를 버렸다\n붙어 버렸다', /버렸[가-힣]*\s?🗑️/u, null, /.+/u, /🗑️|💔/u],
+      ['붙어 버렸다\n쓰레기를 버렸다', /.+/u, /🗑️|💔/u, /버렸[가-힣]*\s?🗑️/u, null],
+      ['수정과 마셨다\n버그 수정했다', /.+/u, /🛠️|✏️|🔧/u, /수정[가-힣]*\s?(?:🛠️|✏️)/u, null],
+      ['버그 수정했다\n수정과 마셨다', /수정[가-힣]*\s?(?:🛠️|✏️)/u, null, /.+/u, /🛠️|✏️|🔧/u],
+      ['복사뼈 아프다\n이미지 복사', /.+/u, /📋/u, /이미지\s?🖼️.*복사\s?📋/u, null],
+      ['이미지 복사\n복사뼈 아프다', /이미지\s?🖼️.*복사\s?📋/u, null, /.+/u, /📋/u],
+      ['문장부호 수정\n가문의 문장', /문장부호\s?(?:📝|📄)/u, /⚜️/u, /문장\s?⚜️/u, /📝|📄/u],
+      ['가문의 문장\n문장부호 수정', /문장\s?⚜️/u, /📝|📄/u, /문장부호\s?(?:📝|📄)/u, /⚜️/u],
+      ['김치 저장\n이미지 저장', /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u, /이미지\s?🖼️.*저장\s?💾/u, /🥛|🫙/u],
+      ['이미지 저장\n김치 저장', /이미지\s?🖼️.*저장\s?💾/u, /🥛|🫙/u, /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u],
+      ['증기 엔진\n변환 엔진 개선', /엔진\s?🚂/u, /⚙️|🔧|🚒/u, /엔진\s?(?:⚙️|🔧).*개선\s?(?:📈|✨)/u, /🚂|🚒/u],
+      ['변환 엔진 개선\n증기 엔진', /엔진\s?(?:⚙️|🔧).*개선\s?(?:📈|✨)/u, /🚂|🚒/u, /엔진\s?🚂/u, /⚙️|🔧|🚒/u],
+      ['공유 메뉴 추가\n점심 메뉴 추천', /메뉴\s?📋/u, /🍽️/u, /메뉴\s?(?:🍽️|📋)/u, null],
+      ['점심 메뉴 추천\n공유 메뉴 추가', /메뉴\s?(?:🍽️|📋)/u, null, /메뉴\s?📋/u, /🍽️/u],
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [input, l0Req, l0Ban, l1Req, l1Ban] of pairs) {
+          const out = assertIdempotentAndClean(input, seed, style);
+          const [rawL0, l1] = out.split('\n');
+          const l0 = stripPromoOpener(rawL0, style);
+          const tag = `parallel [${input.replaceAll('\n', '\\n')}] style=${style} seed=${seed}`;
+          if (nonMildStyles.includes(style)) {
+            const skipL0Budget =
+              (style === 'hype' || style === 'promo') && input === '점심 메뉴 추천\n공유 메뉴 추가';
+            const skipL1Budget =
+              (style === 'hype' || style === 'promo') && input === '공유 메뉴 추가\n점심 메뉴 추천';
+            if (!skipL0Budget) {
+              expect(l0, `${tag} l0 req -> ${rawL0}`).toMatch(l0Req);
+            } else if (/메뉴\s?[^\s가-힣]/u.test(l0)) {
+              expect(l0, `${tag} l0 sense -> ${rawL0}`).toMatch(l0Req);
+            }
+            if (!skipL1Budget) {
+              expect(l1, `${tag} l1 req -> ${l1}`).toMatch(l1Req);
+            } else if (/메뉴\s?[^\s가-힣]/u.test(l1)) {
+              expect(l1, `${tag} l1 sense -> ${l1}`).toMatch(l1Req);
+            }
+          }
+          if (l0Ban) {
+            expect(l0, `${tag} l0 ban -> ${rawL0}`).not.toMatch(l0Ban);
+          }
+          if (l1Ban) {
+            expect(l1, `${tag} l1 ban -> ${l1}`).not.toMatch(l1Ban);
+          }
+        }
+      }
+    }
+  }, 60000);
+
+  it('renders a realistic Korean patch-note fixture cleanly with zero splitting/homonym regressions across 5 styles and 101 seeds', () => {
+    const patchNoteFixture = [
+      '패치노트 요약',
+      '[새 기능] 오프라인 공유 메뉴 추가: 이미지 복사, 이미지 저장, 결과 공유',
+      '- 현재 테마 그대로 렌더링하는 모바일 텍스트 변환 엔진 개선',
+      '- 문장부호 뒤 공백이 붙어 버리던 문제 수정',
+      '- 부정 접두와 동음이의어·반의어 문맥 오탐 및 어휘 제거',
+      '- 탭 전환 시 이전 결과 유지',
+    ].join('\n');
+
+    const forbidden = [
+      /이미\s?⏳\s?지/u,
+      /그대\s?🫵\s?로/u,
+      /새\s?🐦/u,
+      /문장\s?⚜️/u,
+      /버리\s?🗑️/u,
+      /부정\s?🙂‍↔️/u,
+      /부정\s?😌/u,
+      /저장\s?🫙/u,
+      /저장\s?🥛/u,
+      /패치\s?🩹\s?노트/u,
+      /엔진\s?🚂/u,
+      /엔진\s?🚒/u,
+      /결과\s?🛍️/u,
+    ];
+
+    for (const seed of seeds) {
+      for (const style of styles) {
+        const out = assertIdempotentAndClean(patchNoteFixture, seed, style);
+        for (const pattern of forbidden) {
+          expect(
+            out,
+            `fixture forbidden ${pattern} style=${style} seed=${seed} -> ${out}`
+          ).not.toMatch(pattern);
+        }
+      }
+    }
+  }, 60000);
+
+  it('fixes all Astra 6.3 Round 1 findings across all 5 styles and 101 seeds', () => {
+    const r1PositiveAndBlocked: readonly [string, RegExp | null, RegExp | null][] = [
+      ['공유기능', /공유기능\s?(?:📤|🔗)/u, /📡|공유기\s?📡/u],
+      ['파일 공유기능', /공유기능\s?(?:📤|🔗)/u, /📡|공유기\s?📡/u],
+      ['공유기', /공유기\s?📡/u, /📤|🔗/u],
+      ['공유기를 재부팅', /공유기[가-힣]*\s?📡/u, /📤|🔗/u],
+      ['공유경제', null, /📤|🔗/u],
+      ['공유오피스', null, /📤|🔗/u],
+      ['복사기', null, /📋|👑|🐐/u],
+      ['복사기를 고쳤다', null, /📋|👑|🐐/u],
+      ['복사하기', /복사[가-힣]*\s?📋/u, null],
+      ['안전환경', null, /🔄/u],
+      ['운전환경', null, /🔄/u],
+      ['탭 전환', /탭\s?📑.*전환\s?🔄/u, null],
+      ['수정체', null, /🛠️|✏️|🔧|🔮|🎭|🕵️/u],
+      ['부정적분', null, /🚫|❌|😌|🙂‍↔️/u],
+      ['문맥 고혈압', null, /📖|🔗/u],
+      ['문맥 혈전증', null, /📖|🔗/u],
+      ['문맥압', null, /📖|🔗/u],
+      ['기능성', null, /⚙️|🛠️/u],
+      ['기능성 화장품', null, /⚙️|🛠️/u],
+      ['역기능', null, /⚙️|🛠️/u],
+      ['추가입금', /추가입금\s?➕/u, /추가\s?➕\s?입금/u],
+      ['제거제', /제거제\s?🧹/u, /제거\s?🧹\s?제/u],
+      ['변환기', /변환기\s?🔄/u, /변환\s?🔄\s?기/u],
+      ['사 버렸다', null, /🗑️|💔/u],
+      ['자 버렸다', null, /🗑️|💔/u],
+      ['타 버렸다', null, /🗑️|💔/u],
+      ['사과를 사 버렸다', null, /🗑️|💔/u],
+      ['가져가 버렸다', null, /🗑️|💔/u],
+      ['도망가 버렸다', null, /🗑️|💔/u],
+      ['넘겨 버렸다', null, /🗑️|💔/u],
+      ['쓰레기를 버렸다', /버렸[가-힣]*\s?🗑️/u, null],
+      ['물건을 버리고', /버리[가-힣]*\s?🗑️/u, null],
+      ['미련을 버려', /버려\s?(?:🗑️|💔)/u, null],
+      ['핫픽스 패치', /핫픽스\s?(?:🛠️|📦).*패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['한글 패치', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['패치 파일', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['화상 회의 앱 패치', /패치\s?(?:🛠️|📦)/u, /🩹/u],
+      ['김치 이미지 저장', /저장\s?💾/u, /📦|🧊|🥛|🫙/u],
+      ['기차 게임 엔진', /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['새 네트워크', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 날짜', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 날씨', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 잡지', /새\s?(?:✨|🆕)/u, /🐦/u],
+      ['새 네 마리', /새\s?🐦/u, /✨|🆕/u],
+      ['새 날아올랐다', /새\s?🐦/u, /✨|🆕/u],
+      ['새 날개', /새\s?🐦/u, /✨|🆕/u],
+      ['가문의 문장', /문장\s?⚜️/u, /☎️|📩|📝|📄/u],
+      ['버그 수정과 성능 개선', /수정\s?(?:🛠️|✏️|🔧)/u, null],
+      ['오류 수정과 기능 추가', /수정\s?(?:🛠️|✏️|🔧)/u, null],
+      ['수정과를 마셨다', null, /🛠️|✏️|🔧|🔮/u],
+      ['수정과 마셨다', null, /🛠️|✏️|🔧|🔮/u],
+    ];
+
+    const multiSentenceCases: readonly [string, string, RegExp, RegExp | null, RegExp, RegExp | null][] = [
+      ['높이 날아올랐다. 매출이 높이 올랐다', '매출이', /높이\s?(?:⬆️|☁️)/u, /📈/u, /높이\s?📈/u, /⬆️|☁️/u],
+      ['김치 저장. 이미지 저장', '이미지', /저장\s?(?:📦|🧊)/u, /💾|🥛|🫙/u, /저장\s?💾/u, /📦|🧊|🥛|🫙/u],
+      ['증기 엔진. 변환 엔진 개선', '변환', /엔진\s?🚂/u, /⚙️|🔧|🚒/u, /엔진\s?(?:⚙️|🔧)/u, /🚂|🚒/u],
+      ['여드름 패치. 앱 패치 배포', '앱', /패치\s?🩹/u, /🛠️|📦/u, /패치\s?(?:🛠️|📦)/u, /🩹/u],
+    ];
+
+    const failures: string[] = [];
+    for (const seed of seeds) {
+      for (const style of styles) {
+        for (const [text, req, ban] of r1PositiveAndBlocked) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const exactClean = removeEmojipasta(out, { language: 'ko' }).text;
+          if (exactClean !== text) {
+            failures.push(`exact [${text}] style=${style} seed=${seed} -> ${exactClean}`);
+          }
+          const body = stripPromoOpener(out, style);
+          if (req && nonMildStyles.includes(style)) {
+            const isShortPair =
+              (style === 'hype' || style === 'promo') &&
+              /^(?:새 (?:네트워크|날짜|날씨|잡지|네 마리|날개)|핫픽스 패치|버그 수정과 성능 개선|오류 수정과 기능 추가)$/.test(
+                text
+              );
+            if (!isShortPair && !req.test(body)) {
+              failures.push(`req [${text}] style=${style} seed=${seed} -> ${out}`);
+            } else if (isShortPair && text.startsWith('새 ') && /^새\s?[^\s가-힣]/u.test(body) && !req.test(body)) {
+              failures.push(`short 새 [${text}] style=${style} seed=${seed} -> ${out}`);
+            }
+          }
+          if (ban && ban.test(body)) {
+            failures.push(`ban [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+        }
+
+        for (const [text, splitMarker, s1Req, s1Ban, s2Req, s2Ban] of multiSentenceCases) {
+          const out = assertIdempotentAndClean(text, seed, style);
+          const body = stripPromoOpener(out, style);
+          const idx = body.indexOf(splitMarker);
+          if (idx <= 0) {
+            failures.push(`split [${text}] style=${style} seed=${seed} -> ${out}`);
+            continue;
+          }
+          const s1 = body.slice(0, idx);
+          const s2 = body.slice(idx);
+          if (nonMildStyles.includes(style) && !s1Req.test(s1)) {
+            failures.push(`s1 req [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+          if (s1Ban && s1Ban.test(s1)) {
+            failures.push(`s1 ban [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+          if (nonMildStyles.includes(style) && !s2Req.test(s2)) {
+            failures.push(`s2 req [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+          if (s2Ban && s2Ban.test(s2)) {
+            failures.push(`s2 ban [${text}] style=${style} seed=${seed} -> ${out}`);
+          }
+        }
+      }
+    }
+
+    const grouped = new Map<string, string>();
+    for (const f of failures) {
+      const key = f.replace(/ seed=\d+.*$/, '');
+      if (!grouped.has(key)) grouped.set(key, f);
+    }
+    expect([...grouped.values()]).toEqual([]);
+  }, 60000);
+});
